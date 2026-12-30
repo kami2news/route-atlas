@@ -106,7 +106,7 @@ def airports(src, out):
         if r[2] == "空港名 ：":
             current = key(str(r[3]))
         elif current and str(r[2]).replace(" ", "") == "暦年計":
-            passengers.setdefault(current, r[13])
+            passengers.setdefault(current, (r[13], r[12]))  # 合計, 国内線
     result, seen = [], set()
     for f in read_json(src, "C28-21_GML.zip", "C28-21_Airport.geojson"):
         name = f["properties"]["C28_005"]
@@ -114,9 +114,11 @@ def airports(src, out):
             continue
         seen.add(name)
         lat, lon = center(points(f["geometry"]))
-        yearly = passengers.get(ALIASES.get(key(name), key(name)))
+        yearly, domestic = passengers.get(ALIASES.get(key(name), key(name)),
+                                          (None, None))
         result.append({"name": name, "lat": lat, "lon": lon,
-                       "yearly": yearly if isinstance(yearly, int) else None})
+                       "yearly": yearly if isinstance(yearly, int) else None,
+                       "domestic": domestic if isinstance(domestic, int) else None})
     write_json(out / "airports.json", result)
     return result
 

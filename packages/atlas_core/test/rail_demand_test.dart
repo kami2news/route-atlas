@@ -1,28 +1,17 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:atlas_core/atlas_core.dart';
 import 'package:test/test.dart';
 
-Map<String, dynamic> read(String name) =>
-    jsonDecode(File('../../data/$name').readAsStringSync())
-        as Map<String, dynamic>;
+import 'helper.dart';
+
+LatLon point(dynamic p) =>
+    LatLon((p[0] as num).toDouble(), (p[1] as num).toDouble());
 
 void main() {
-  late PopulationGrid grid;
-  late RailDemand rail;
-  late List<Stop> stops;
+  final model = load();
   final parity = read('parity.json');
-
-  setUpAll(() {
-    grid = PopulationGrid.fromBytes(
-        File('../../data/population.bin').readAsBytesSync());
-    rail = RailDemand(read('model.json'), read('rail.json'));
-    stops = [
-      for (final (i, p) in (parity['stops'] as List).indexed)
-        Stop('$i', LatLon((p[0] as num).toDouble(), (p[1] as num).toDouble()))
-    ];
-  });
+  final stops = [
+    for (final (i, p) in (parity['stops'] as List).indexed) Stop('$i', point(p))
+  ];
 
   Service service({double fare = 250, int trips = 100}) => Service(
       mode: Mode.rail,
@@ -32,8 +21,8 @@ void main() {
       fareYen: fare,
       speedKmh: 35);
 
-  test('Python で学習したモデルと同じ値になる', () {
-    final got = rail.estimate(grid, [for (final s in stops) s.at],
+  test('鉄道は Python で学習したモデルと同じ値になる', () {
+    final got = model.rail.estimate(model.grid, [for (final s in stops) s.at],
         exclude: parity['exclude'] as String);
     final want = (parity['daily'] as List).cast<num>();
     expect(got.length, want.length);
@@ -42,16 +31,33 @@ void main() {
     }
   });
 
-  test('学習した推計でも、極端な運賃では需要がほぼ 0 になる', () {
-    final base = simulate(grid, service(), rail: rail);
-    expect(base.calibrated, isTrue);
-    expect(base.demand, greaterThan(1000));
-    expect(simulate(grid, service(fare: 100000), rail: rail).demand,
-        lessThan(1));
+  test('バスは Python で当てはめた式と同じ値になる', () {
+    for (final p in read('bus_air.json')['bus']['parity'] as List) {
+      final want = (p[1] as num).toDouble();
+      expect(model.busRiders([for (final q in p[0] as List) point(q)]),
+          closeTo(want, want * 0.01));
+    }
   });
 
-  test('区間の人数は乗車数を超えない', () {
-    final r = simulate(grid, service(), rail: rail);
+  test('航空は Python で当てはめた式と同じ値になる', () {
+    for (final p in read('bus_air.json')['air']['parity'] as List) {
+      final want = (p[1] as num).toDouble();
+      final ends = [
+        for (final name in p[0] as List)
+          model.airports.firstWhere((a) => a.name == name)
+      ];
+      expect(model.airPassengers(ends[0], ends[1]),
+          closeTo(want, want * 0.01));
+    }
+  });
+
+  test('極端な運賃では鉄道の需要がほぼ 0 になる', () {
+    expect(simulate(model, service()).demand, greaterThan(1000));
+    expect(simulate(model, service(fare: 100000)).demand, lessThan(1));
+  });
+
+  test('区間の人数は乗車数を超えず、乗降の合計は乗車の 2 倍になる', () {
+    final r = simulate(model, service());
     for (final section in r.sectionRiders) {
       expect(section, lessThanOrEqualTo(r.riders + 1e-6));
     }

@@ -41,6 +41,10 @@ class RailDemand {
             _stations[cell.population.toInt()].line,
       };
 
+  /// [p] から [km] 以内の駅の、1 日の乗降人数の合計。
+  double usersNear(LatLon p, double km) => _index.within(p, km).fold(
+      0.0, (sum, v) => sum + _stations[v.$1.population.toInt()].daily);
+
   double _predict(List<double> row) {
     var total = _base;
     for (final tree in _trees) {

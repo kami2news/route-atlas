@@ -38,33 +38,35 @@ void main() {
         return Stop(name, LatLon(s['lat'] as double, s['lon'] as double));
       }()
   ];
-  Map<String, dynamic> read(String name) =>
-      jsonDecode(File('../../data/$name').readAsStringSync())
-          as Map<String, dynamic>;
-  final rail = RailDemand(read('model.json'), read('rail.json'));
+  dynamic read(String name) =>
+      jsonDecode(File('../../data/$name').readAsStringSync());
+  final model = DemandModel.fromJson(
+      grid: grid,
+      model: read('model.json') as Map<String, dynamic>,
+      rail: read('rail.json') as Map<String, dynamic>,
+      busAir: read('bus_air.json') as Map<String, dynamic>,
+      airports: read('airports.json') as List);
   final r = simulate(
-      grid,
+      model,
       Service(
           mode: Mode.rail,
           stops: stops,
           tripsPerDay: 150,
           seats: 380,
           fareYen: 280,
-          speedKmh: 35),
-      rail: rail);
+          speedKmh: 35));
 
-  var model = 0.0, observed = 0;
+  var estimated = 0.0, observed = 0;
   for (var i = 0; i < green.length; i++) {
     final o = green[i].$2;
-    stdout.writeln('${green[i].$1}: 推計 ${r.stopUse[i].round()} / 実績 ${o ?? '-'}'
-        '（利用圏 ${r.stopPopulation[i].round()} 人）');
+    stdout.writeln('${green[i].$1}: 推計 ${r.stopUse[i].round()} / 実績 ${o ?? '-'}');
     if (o != null) {
-      model += r.stopUse[i];
+      estimated += r.stopUse[i];
       observed += o;
     }
   }
-  stdout.writeln('8 駅合計: 推計 ${model.round()} / 実績 $observed '
-      '（${(model / observed * 100).round()} %）');
+  stdout.writeln('8 駅合計: 推計 ${estimated.round()} / 実績 $observed '
+      '（${(estimated / observed * 100).round()} %）');
   stdout.writeln('路線の乗車 ${r.riders.round()} 人/日、'
       '収入 ${r.revenueYen.round()} 円、運行費 ${r.operatingCostYen.round()} 円');
 }

@@ -1,16 +1,10 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:atlas_core/atlas_core.dart';
 import 'package:test/test.dart';
 
-import 'model_test.dart' show town, a, b;
-
-dynamic read(String name) =>
-    jsonDecode(File('../../data/$name').readAsStringSync());
+import 'helper.dart';
 
 void main() {
-  final grid = PopulationGrid([...town(a), ...town(b)]);
+  final model = load();
   const stops = [Stop('西,"駅"', a), Stop('=東', b)];
   final scenario = Scenario.initial(Mode.rail, name: '試し', stops: stops)
       .copyWith(farePerKm: 12, structure: Structure.tunnel);
@@ -18,8 +12,8 @@ void main() {
   test('保存した路線を読み戻すと同じになる', () {
     final back = Scenario.fromLink(scenario.toLink())!;
     expect(back.toJson(), scenario.toJson());
-    expect(simulate(grid, back.service).riders,
-        closeTo(simulate(grid, scenario.service).riders, 1e-6));
+    expect(simulate(model, back.service).riders,
+        closeTo(simulate(model, scenario.service).riders, 1e-6));
   });
 
   test('壊れた共有リンクや範囲外の値で落ちない', () {
@@ -35,36 +29,32 @@ void main() {
   });
 
   test('CSV は記号を含む名前を囲み、式として実行される名前を避ける', () {
-    final csv = toCsv([(scenario, simulate(grid, scenario.service))]);
+    final csv = toCsv([(scenario, simulate(model, scenario.service))]);
     expect(csv, contains('"西,""駅"""'));
     expect(csv, contains("'=東"));
   });
 
   test('建設費は長さと単価の積、赤字なら回収年数は出ない', () {
-    final r = simulate(grid, scenario.service);
+    final r = simulate(model, scenario.service);
     expect(r.constructionOku, closeTo(r.lengthKm * 221, 1e-6));
-    final free = simulate(grid, scenario.copyWith(fare: 0, farePerKm: 0).service);
+    final free = simulate(model, scenario.copyWith(fare: 0, farePerKm: 0).service);
     expect(free.paybackYears, isNull);
   });
 
   test('距離で上がる運賃は、乗る距離のぶん収入に入る', () {
-    final r = simulate(grid, scenario.service);
+    final r = simulate(model, scenario.service);
     expect(r.revenueYen, closeTo(r.riders * (250 + 12 * r.lengthKm), 1));
   });
 
   test('輸送密度は、2 駅の路線では乗車人数と同じ', () {
-    final r = simulate(grid, scenario.service);
+    final r = simulate(model, scenario.service);
     expect(r.density, closeTo(r.riders, 1e-6));
   });
 
-  test('見本はすべて計算でき、鉄道とバスの見本では人が乗る', () {
-    final real = PopulationGrid.fromBytes(
-        File('../../data/population.bin').readAsBytesSync());
-    final rail = RailDemand(read('model.json') as Map<String, dynamic>,
-        read('rail.json') as Map<String, dynamic>);
+  test('見本はすべて計算でき、人が乗る', () {
     for (final j in (read('samples.json') as List).cast<Map<String, dynamic>>()) {
       final s = Scenario.fromJson(j);
-      final r = simulate(real, s.service, rail: rail);
+      final r = simulate(model, s.service);
       printOnFailure('${s.name}: ${r.riders}');
       expect(r.riders, greaterThan(0), reason: s.name);
       expect(r.riders.isFinite, isTrue);

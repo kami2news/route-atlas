@@ -4,6 +4,7 @@ library;
 export 'src/geo.dart';
 export 'src/population.dart';
 export 'src/assumptions.dart';
+export 'src/demand.dart';
 export 'src/model.dart';
 export 'src/rail_demand.dart';
 export 'src/scenario.dart';

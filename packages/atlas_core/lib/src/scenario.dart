@@ -29,10 +29,10 @@ class Scenario {
             stops: stops, trips: 150, seats: 900, fare: 250, speed: 35),
         Mode.bus => Scenario(
             name: name, mode: mode, structure: Structure.road,
-            stops: stops, trips: 60, seats: 70, fare: 230, speed: 15),
+            stops: stops, trips: 50, seats: 70, fare: 230, speed: 12),
         Mode.air => Scenario(
             name: name, mode: mode, structure: Structure.air,
-            stops: stops, trips: 5, seats: 180, fare: 15000, speed: 600),
+            stops: stops, trips: 10, seats: 180, fare: 15000, speed: 600),
       };
 
   factory Scenario.fromJson(Map<String, dynamic> j) {
