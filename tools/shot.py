@@ -17,7 +17,6 @@ def link(name):
 
 
 BASE = "http://localhost:8000/route-atlas/"
-COMPARE = []
 PAGES = [
     ("result", 1280, 800, "?demo=1"),
     ("service", 1280, 800, "?demo=1&tab=service"),
@@ -60,8 +59,6 @@ with sync_playwright() as p:
         if m.type == "error" or "EXCEPTION" in m.text else None))
     page.goto(BASE)
     page.wait_for_timeout(22000)
-    page.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")
-    page.wait_for_timeout(1500)
     step = [0]
 
     def shot(name):
@@ -86,9 +83,6 @@ with sync_playwright() as p:
             page.wait_for_timeout(900)
     do("地図に 3 か所置く", draw)
     shot("drawn")
-    do("元に戻す", lambda: press("button", "元に戻す"))
-    do("やり直す", lambda: press("button", "やり直す"))
-
     def drag():
         page.mouse.move(420, 470)
         page.mouse.down()
@@ -96,6 +90,12 @@ with sync_playwright() as p:
         page.mouse.up()
     do("停留所を動かす", drag)
     shot("dragged")
+    # ここから先は、読み上げ用の名前でボタンを探して押す
+    page.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")
+    page.wait_for_timeout(1500)
+    do("元に戻す", lambda: press("button", "元に戻す"))
+    do("やり直す", lambda: press("button", "やり直す"))
+
 
     def pick(name):
         press("button", "路線を選ぶ")
@@ -111,12 +111,21 @@ with sync_playwright() as p:
     do("保存 2", lambda: press("button", "保存", exact=True))
     shot("saved")
 
+    def center(locator):
+        box = locator.bounding_box(timeout=8000)
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.wait_for_timeout(1000)
+
     def compare():
-        boxes = page.get_by_role("checkbox")
-        print("console: 印の数", boxes.count())
-        for x, y in COMPARE:
-            page.mouse.click(x, y)
-            page.wait_for_timeout(800)
+        # 印の左端（四角）を押す
+        for name in ("東京・豊洲から住吉", "横浜・中山から根岸"):
+            box = page.get_by_role("button", name=name).first.bounding_box(timeout=8000)
+            page.mouse.click(box["x"] - 16, box["y"] + box["height"] / 2)
+            page.wait_for_timeout(1000)
+        page.mouse.move(1070, 700)
+        page.mouse.wheel(0, 500)
+    do("2 つ選んで比べる", compare)
+    shot("compare")
     page.reload()
     page.wait_for_timeout(20000)
     page.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")
@@ -127,7 +136,7 @@ with sync_playwright() as p:
     shot("layers")
     do("閉じる", lambda: press("button", "閉じる"))
     do("条件", lambda: press("tab", "条件"))
-    do("バスにする", lambda: page.get_by_label("バス", exact=True).first.click(timeout=8000))
+    do("バスにする", lambda: center(page.get_by_role("radio", name="バス")))
     shot("bus")
     do("停留所", lambda: press("tab", "停留所"))
     shot("stops")

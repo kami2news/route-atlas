@@ -18,7 +18,7 @@ CameraFit? fitOf(List<Stop> stops) => stops.isEmpty
     : CameraFit.coordinates(
         coordinates: [for (final s in stops) toMap(s.at)],
         padding: const EdgeInsets.all(64),
-        maxZoom: 13.5,
+        maxZoom: 13,
       );
 
 class AtlasMap extends StatefulWidget {
@@ -260,8 +260,8 @@ class _StationPainter extends CustomPainter {
       canvas
         ..drawCircle(o, r, fill)
         ..drawCircle(o, r, edge);
-      // 14 以上は地図そのものに駅名がある
-      if (zoom < 12.5 || zoom >= 14) continue;
+      // 13.5 以上は地図そのものに駅名がある
+      if (zoom < 12.5 || zoom >= 13.5) continue;
       final text = TextPainter(
         text: TextSpan(
           text: s.name,
