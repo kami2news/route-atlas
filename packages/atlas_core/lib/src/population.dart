@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'geo.dart';
 
 /// 人口を持つ 1 区画（1 km メッシュの中心点）。
@@ -13,6 +15,16 @@ class PopulationGrid {
     for (final c in cells) {
       (_buckets[_key(_row(c.center.lat), _col(c.center.lon))] ??= []).add(c);
     }
+  }
+
+  /// data/population.bin（メッシュ番号と人口を 4 バイトずつ）から作る。
+  factory PopulationGrid.fromBytes(Uint8List bytes) {
+    final data = ByteData.sublistView(bytes);
+    return PopulationGrid([
+      for (var i = 0; i < bytes.length; i += 8)
+        Cell(meshCenter(data.getUint32(i, Endian.little)),
+            data.getUint32(i + 4, Endian.little).toDouble()),
+    ]);
   }
 
   static const _size = 0.25; // 度
@@ -35,4 +47,12 @@ class PopulationGrid {
       }
     }
   }
+}
+
+/// 8 桁の基準地域メッシュ（約 1 km）の中心。
+LatLon meshCenter(int code) {
+  final d = code.toString().padLeft(8, '0').split('').map(int.parse).toList();
+  final lat = (d[0] * 10 + d[1]) / 1.5 + d[4] / 12 + d[6] / 120 + 1 / 240;
+  final lon = (d[2] * 10 + d[3]) + 100 + d[5] / 8 + d[7] / 80 + 1 / 160;
+  return LatLon(lat, lon);
 }

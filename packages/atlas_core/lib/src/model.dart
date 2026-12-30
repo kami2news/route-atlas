@@ -39,6 +39,7 @@ class Result {
     required this.peakLoad,
     required this.stopPopulation,
     required this.sectionRiders,
+    required this.stopUse,
     required this.lengthKm,
     required this.vehicles,
     required this.revenueYen,
@@ -50,6 +51,7 @@ class Result {
   final double peakLoad; // ピーク時の最混雑区間の乗車率（1.0 = 満員）
   final List<double> stopPopulation; // 停留所ごとの利用圏人口
   final List<double> sectionRiders; // 区間ごとの乗車人数（両方向）
+  final List<double> stopUse; // 停留所ごとの乗降人数（乗車＋降車）
   final double lengthKm;
   final int vehicles;
   final double revenueYen; // 1 日
@@ -103,6 +105,7 @@ Result simulate(PopulationGrid grid, Service s, [Assumptions? override]) {
   final wait = math.min(s.operatingHours * 60 / s.tripsPerDay / 2, 30.0);
 
   final flow = List<double>.filled(n - 1, 0);
+  final use = List<double>.filled(n, 0);
   var demand = 0.0;
   for (var i = 0; i < n; i++) {
     for (var j = 0; j < n; j++) {
@@ -129,6 +132,8 @@ Result simulate(PopulationGrid grid, Service s, [Assumptions? override]) {
 
       final d = trips * modeShare(route, other, a.logitScaleMinutes);
       demand += d;
+      use[i] += d;
+      use[j] += d;
       for (var k = lo; k < hi; k++) {
         flow[k] += d;
       }
@@ -157,6 +162,7 @@ Result simulate(PopulationGrid grid, Service s, [Assumptions? override]) {
     peakLoad: load,
     stopPopulation: pop,
     sectionRiders: [for (final f in flow) f * fit],
+    stopUse: [for (final u in use) u * fit],
     lengthKm: length,
     vehicles: vehicles,
     revenueYen: riders * s.fareYen,
