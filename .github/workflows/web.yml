@@ -1,0 +1,51 @@
+name: web
+on:
+  push:
+    paths: ['app/**', 'packages/**', 'data/**', '.github/workflows/web.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: mkdir -p app/assets && cp data/population.bin data/model.json data/rail.json app/assets/
+      - run: flutter pub get
+        working-directory: app
+      - run: flutter analyze --no-fatal-infos
+        working-directory: app
+      - run: flutter build web --release --base-href /route-atlas/
+        working-directory: app
+      - name: 画面を撮る
+        run: |
+          mkdir -p /tmp/site/route-atlas && cp -r app/build/web/. /tmp/site/route-atlas/
+          python3 -m http.server 8000 --directory /tmp/site >/dev/null 2>&1 &
+          sleep 2
+          for size in 1280,800 390,844; do
+            google-chrome --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader \
+              --hide-scrollbars --window-size=$size --timeout=40000 \
+              --screenshot=/tmp/shot-${size%,*}.png "http://localhost:8000/route-atlas/?demo=1"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: /tmp/shot-*.png
+      - if: github.event.repository.private == false
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: app/build/web
+  deploy:
+    if: github.event.repository.private == false
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -3,3 +3,4 @@ build/
 pubspec.lock
 /data/raw/
 .DS_Store
+/app/assets/

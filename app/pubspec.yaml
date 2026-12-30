@@ -1,0 +1,24 @@
+name: route_atlas
+description: 路線アトラス
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: ">=3.13.0 <4.0.0"
+  flutter: ">=3.47.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  atlas_core:
+    path: ../packages/atlas_core
+  flutter_map: ^8.0.0
+  latlong2: ^0.9.0
+  material_ui: ^1.12.0
+  km1:
+    git:
+      url: https://github.com/kami2news/km1-design-system
+      path: flutter/km1
+      ref: km1-flutter-v1.7.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/
