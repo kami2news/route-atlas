@@ -4,3 +4,4 @@ pubspec.lock
 /data/raw/
 .DS_Store
 /app/assets/
+__pycache__/
