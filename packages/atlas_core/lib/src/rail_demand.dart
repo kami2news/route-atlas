@@ -34,6 +34,13 @@ class RailDemand {
     return [for (final row in _features(grid, stops, exclude)) _predict(row)];
   }
 
+  /// [p] から 0.8 km 以内に駅がある路線の名前。
+  Set<String> linesNear(LatLon p, {String? exclude}) => {
+        for (final (cell, _) in _index.within(p, 0.8))
+          if (_stations[cell.population.toInt()].line != exclude)
+            _stations[cell.population.toInt()].line,
+      };
+
   double _predict(List<double> row) {
     var total = _base;
     for (final tree in _trees) {

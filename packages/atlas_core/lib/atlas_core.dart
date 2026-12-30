@@ -6,3 +6,5 @@ export 'src/population.dart';
 export 'src/assumptions.dart';
 export 'src/model.dart';
 export 'src/rail_demand.dart';
+export 'src/scenario.dart';
+export 'src/existing_line.dart';

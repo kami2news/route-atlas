@@ -171,6 +171,35 @@ def report(label, pred, y, group):
     return out
 
 
+def by_line(pred, y, group):
+    """路線ごとの 実績 ÷ 推計。"""
+    p, t = collections.defaultdict(float), collections.defaultdict(float)
+    for g, a, b in zip(group, np.exp(pred), np.exp(y)):
+        p[g] += a
+        t[g] += b
+    return {g: t[g] / p[g] for g in p}
+
+
+def parallel_check(ratio, lines):
+    """今ある路線と並行する割合で分けて、推計が偏るかを見る。"""
+    st = Buckets((pos, k) for k, m in lines.items() for pos, _, _ in m.values())
+    share = {}
+    for k in ratio:
+        stops = list(lines[k].values())
+        near = [{v for _, v, _ in st.within(s[0], 0.8) if v != k} for s in stops]
+        w = [max(1, s[1]) for s in stops]
+        pairs = [(w[i] * w[j], bool(near[i] & near[j]))
+                 for i in range(len(w)) for j in range(len(w)) if i != j]
+        share[k] = sum(a for a, p in pairs if p) / sum(a for a, _ in pairs)
+    out = []
+    for lo, hi in ((0, 1e-9), (1e-9, 0.1), (0.1, 0.3), (0.3, 1.01)):
+        got = [1 / ratio[k] for k in ratio if lo <= share[k] < hi]
+        out.append([round(lo, 1), round(hi, 1), len(got),
+                    round(float(np.median(got)), 2)])
+    print("並行の割合ごとの 推計÷実績（下限, 上限, 路線数, 中央値）:", out)
+    return out
+
+
 def fit(x, y):
     return HistGradientBoostingRegressor(
         loss="absolute_error", max_iter=300, learning_rate=0.05,
@@ -213,6 +242,12 @@ def main(src):
     for k in range(5):
         pred[fold == k] = fit(x[fold != k], y[fold != k]).predict(x[fold == k])
     cv = report("未学習の路線での誤差:", pred, y, group)
+    ratio = by_line(pred, y, group)
+    cv["line_actual_over_estimate"] = {
+        str(q): round(float(np.percentile(list(ratio.values()), q)), 3)
+        for q in (10, 25, 50, 75, 90)}
+    cv["parallel"] = parallel_check(ratio, load(src)[1])
+    print("路線の合計の 実績÷推計:", cv["line_actual_over_estimate"])
     green = [i for i, g in enumerate(group) if g[0] == "横浜市" and "4号" in g[1]]
     print("グリーンライン(未学習):", round(float(np.exp(pred[green]).sum())),
           "実績", round(float(np.exp(y[green]).sum())), "駅数", len(green))
