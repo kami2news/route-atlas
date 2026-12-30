@@ -23,12 +23,10 @@ jobs:
           mkdir -p /tmp/site/route-atlas && cp -r app/build/web/. /tmp/site/route-atlas/
           python3 -m http.server 8000 --directory /tmp/site >/dev/null 2>&1 &
           sleep 2
-          for size in 1280,800 390,844; do
-            google-chrome --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader \
-              --hide-scrollbars --window-size=$size --timeout=40000 \
-              --screenshot=/tmp/shot-${size%,*}.png "http://localhost:8000/route-atlas/?demo=1"
-          done
+          pip install -q playwright && python3 -m playwright install --with-deps chromium >/dev/null
+          python3 tools/shot.py
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: shots
           path: /tmp/shot-*.png
