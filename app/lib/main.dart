@@ -243,7 +243,7 @@ class _AtlasScreenState extends State<AtlasScreen> {
           value: _mode,
           options: [
             for (final e in presets.entries)
-              Km1SegmentOption(value: e.key, label: e.value.label),
+              Km1SegmentOption(e.key, e.value.label),
           ],
           onChanged: (m) => setState(() => _reset(m)),
         ),
