@@ -40,9 +40,9 @@ void main() {
   });
 
   test('定員が足りなければ乗車数は頭打ちになる', () {
-    final r = simulate(grid, rail(trips: 10, seats: 10));
+    final r = simulate(grid, rail(trips: 10, seats: 2));
     expect(r.riders, lessThan(r.demand));
-    expect(r.riders, lessThanOrEqualTo(2 * 10 * 10));
+    expect(r.riders, lessThanOrEqualTo(2 * 10 * 2 + 1e-6));
   });
 
   test('便数を増やすと需要と運行費が増える', () {
