@@ -223,6 +223,7 @@ class _AtlasScreenState extends State<AtlasScreen> {
       title: '路線アトラス',
       subtitle: _stops.isEmpty ? '地図を押して停留所を置きます' : '停留所 ${_stops.length} か所',
       children: [
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (r == null)
           const Text('停留所を 2 か所以上置くと、推計が出ます。')
         else
@@ -272,6 +273,7 @@ class _AtlasScreenState extends State<AtlasScreen> {
         _slider('平均の速さ', '${_speed.round()} km/h', _speed, 8,
             _mode == Mode.air ? 900 : 120, 1, (v) => _speed = v),
         if (r != null) ..._results(r),
+        ]),
       ],
     );
   }
