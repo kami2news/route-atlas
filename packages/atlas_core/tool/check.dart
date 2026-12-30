@@ -1,4 +1,5 @@
 /// 実在の路線で推計と実績を並べて見る（合否は判定しない）。
+/// この路線は学習にも含まれるので、精度の指標は model.json の validation を見る。
 /// packages/atlas_core で `dart run tool/check.dart` を実行する。
 library;
 
@@ -37,6 +38,10 @@ void main() {
         return Stop(name, LatLon(s['lat'] as double, s['lon'] as double));
       }()
   ];
+  Map<String, dynamic> read(String name) =>
+      jsonDecode(File('../../data/$name').readAsStringSync())
+          as Map<String, dynamic>;
+  final rail = RailDemand(read('model.json'), read('rail.json'));
   final r = simulate(
       grid,
       Service(
@@ -45,7 +50,8 @@ void main() {
           tripsPerDay: 150,
           seats: 380,
           fareYen: 280,
-          speedKmh: 35));
+          speedKmh: 35),
+      rail: rail);
 
   var model = 0.0, observed = 0;
   for (var i = 0; i < green.length; i++) {

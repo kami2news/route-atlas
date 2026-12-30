@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'assumptions.dart';
 import 'geo.dart';
 import 'population.dart';
+import 'rail_demand.dart';
 
 class Stop {
   const Stop(this.name, this.at);
@@ -44,7 +45,10 @@ class Result {
     required this.vehicles,
     required this.revenueYen,
     required this.operatingCostYen,
+    this.calibrated = false,
   });
+
+  final bool calibrated; // 駅の実績で学習した推計かどうか
 
   final double demand; // 乗りたい人（人／日）
   final double riders; // 定員に収まる人（人／日）
@@ -88,7 +92,43 @@ double _opportunities(PopulationGrid grid, LatLon from, Assumptions a) {
 double modeShare(double routeMinutes, double otherMinutes, double scale) =>
     1 / (1 + math.exp((routeMinutes - otherMinutes) / scale));
 
-Result simulate(PopulationGrid grid, Service s, [Assumptions? override]) {
+/// 乗降人数の比を保ったまま、停留所どうしの移動に割り振る。
+List<List<double>> _pairs(List<double> use) {
+  final n = use.length;
+  final k = List<double>.filled(n, 1);
+  for (var round = 0; round < 50; round++) {
+    for (var i = 0; i < n; i++) {
+      var sum = 0.0;
+      for (var j = 0; j < n; j++) {
+        if (j != i) sum += k[j] * use[j];
+      }
+      // 行き来は同じ数とし、i の乗降の半分が i を出発する
+      k[i] = sum > 0 ? (k[i] + 1 / (2 * sum)) / 2 : 0;
+    }
+  }
+  return [
+    for (var i = 0; i < n; i++)
+      [for (var j = 0; j < n; j++) i == j ? 0 : k[i] * use[i] * k[j] * use[j]]
+  ];
+}
+
+/// 学習データの「ふつうの」運行に比べて、どれだけ使われるか（1 が同じ）。
+/// 待ち時間・乗車時間・運賃の差を分に換算する。運賃を上げ続けると 0 に近づく。
+double serviceFactor(Service s, double rideKm, Assumptions a) {
+  const refTrips = 100, refSpeed = 35.0, refFare = 250.0;
+  double wait(int trips) => math.min(s.operatingHours * 60 / trips / 2, 30.0);
+  final delta = wait(s.tripsPerDay) -
+      wait(refTrips) +
+      rideKm / s.speedKmh * 60 -
+      rideKm / refSpeed * 60 +
+      (s.fareYen - refFare) / a.valueOfTimeYenPerMin;
+  return 2 / (1 + math.exp(delta / a.logitScaleMinutes));
+}
+
+/// [rail] を渡すと、鉄道は駅の実績から学習した推計を使う。
+/// バスと航空には照合できる実績がまだないため、仮の係数の式を使う。
+Result simulate(PopulationGrid grid, Service s,
+    {RailDemand? rail, Assumptions? override}) {
   final a = override ?? Assumptions.of(s.mode);
   final n = s.stops.length;
   if (n < 2 || s.tripsPerDay <= 0 || s.speedKmh <= 0) {
@@ -107,7 +147,29 @@ Result simulate(PopulationGrid grid, Service s, [Assumptions? override]) {
   final flow = List<double>.filled(n - 1, 0);
   final use = List<double>.filled(n, 0);
   var demand = 0.0;
-  for (var i = 0; i < n; i++) {
+  final learned = s.mode == Mode.rail && rail != null;
+  if (learned) {
+    final daily = rail.estimate(grid, [for (final st in s.stops) st.at]);
+    final od = _pairs(daily);
+    for (var i = 0; i < n; i++) {
+      for (var j = 0; j < n; j++) {
+        if (i == j) continue;
+        final lo = math.min(i, j), hi = math.max(i, j);
+        var along = 0.0;
+        for (var k = lo; k < hi; k++) {
+          along += section[k];
+        }
+        final d = od[i][j] * serviceFactor(s, along, a);
+        demand += d;
+        use[i] += d;
+        use[j] += d;
+        for (var k = lo; k < hi; k++) {
+          flow[k] += d;
+        }
+      }
+    }
+  }
+  for (var i = 0; !learned && i < n; i++) {
     for (var j = 0; j < n; j++) {
       if (i == j || total[i] <= 0) continue;
       final direct = s.stops[i].at.kmTo(s.stops[j].at);
@@ -164,6 +226,7 @@ Result simulate(PopulationGrid grid, Service s, [Assumptions? override]) {
     sectionRiders: [for (final f in flow) f * fit],
     stopUse: [for (final u in use) u * fit],
     lengthKm: length,
+    calibrated: learned,
     vehicles: vehicles,
     revenueYen: riders * s.fareYen,
     operatingCostYen: vehicleKm * a.costPerVehicleKm +
