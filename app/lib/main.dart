@@ -223,6 +223,18 @@ class _AtlasScreenState extends State<AtlasScreen> {
       title: '路線アトラス',
       subtitle: _stops.isEmpty ? '地図を押して停留所を置きます' : '停留所 ${_stops.length} か所',
       children: [
+        if (r == null)
+          const Text('停留所を 2 か所以上置くと、推計が出ます。')
+        else
+          Km1Figure(
+            label: '1 日の乗車（推計）',
+            value: _comma(r.riders),
+            unit: '人',
+            caption: r.calibrated
+                ? '未学習の路線での誤差は中央値 1.64 倍'
+                : '実績と照合していない仮の式',
+          ),
+        const SizedBox(height: Km1Space.md),
         Wrap(spacing: Km1Space.sm, runSpacing: Km1Space.sm, children: [
           OutlinedButton(
             onPressed: _stops.isEmpty
@@ -237,42 +249,35 @@ class _AtlasScreenState extends State<AtlasScreen> {
           ),
           TextButton(onPressed: _showDemo, child: const Text('見本を表示')),
         ]),
-        const SizedBox(height: Km1Space.xxxl),
-        Km1Segmented<Mode>(
-          label: '交通機関',
-          value: _mode,
-          options: [
-            for (final e in presets.entries)
-              Km1SegmentOption(e.key, e.value.label),
-          ],
-          onChanged: (m) => setState(() => _reset(m)),
-        ),
         const SizedBox(height: Km1Space.lg),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: IntrinsicWidth(
+            child: Km1Segmented<Mode>(
+              label: '交通機関',
+              value: _mode,
+              options: [
+                for (final e in presets.entries)
+                  Km1SegmentOption(e.key, e.value.label),
+              ],
+              onChanged: (m) => setState(() => _reset(m)),
+            ),
+          ),
+        ),
+        const SizedBox(height: Km1Space.md),
         _slider('運賃', '${_comma(_fare)} 円', _fare, 0, p.fareMax,
             p.fareMax / 200, (v) => _fare = v),
         _slider('便数（片道・1 日）', '$_trips 本', _trips.toDouble(), 1,
             p.tripsMax.toDouble(), 1, (v) => _trips = v.round()),
         _slider('平均の速さ', '${_speed.round()} km/h', _speed, 8,
             _mode == Mode.air ? 900 : 120, 1, (v) => _speed = v),
-        const SizedBox(height: Km1Space.xxxl),
-        if (r == null)
-          const Text('停留所を 2 か所以上置くと、推計が出ます。')
-        else
-          ..._results(r),
+        if (r != null) ..._results(r),
       ],
     );
   }
 
   List<Widget> _results(Result r) => [
-        Km1Figure(
-          label: '1 日の乗車（推計）',
-          value: _comma(r.riders),
-          unit: '人',
-          caption: r.calibrated
-              ? '未学習の路線での誤差は中央値 1.64 倍'
-              : '実績と照合していない仮の式',
-        ),
-        const SizedBox(height: Km1Space.lg),
+        const SizedBox(height: Km1Space.xxl),
         Wrap(spacing: Km1Space.xxl, runSpacing: Km1Space.lg, children: [
           Km1Figure(label: '路線の長さ', value: r.lengthKm.toStringAsFixed(1), unit: 'km'),
           Km1Figure(label: '必要な車両', value: '${r.vehicles}', unit: _mode == Mode.air ? '機' : '編成・台'),
