@@ -116,7 +116,7 @@ class _AtlasScreenState extends State<AtlasScreen> {
               PanelTab.result,
         );
         return size.maxWidth >= 900
-            ? Row(children: [
+            ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Expanded(child: map),
                 SizedBox(width: 420, child: panel),
               ])

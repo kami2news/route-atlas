@@ -99,12 +99,12 @@ class _AtlasPanelState extends State<AtlasPanel>
             _Headline(state, r),
           _gap,
           Wrap(spacing: Km1Space.sm, runSpacing: Km1Space.sm, children: [
-            OutlinedButton(
-                onPressed: state.canUndo ? state.undo : null,
-                child: const Text('元に戻す')),
-            OutlinedButton(
-                onPressed: state.canRedo ? state.redo : null,
-                child: const Text('やり直す')),
+            if (state.canUndo)
+              OutlinedButton(
+                  onPressed: state.undo, child: const Text('元に戻す')),
+            if (state.canRedo)
+              OutlinedButton(
+                  onPressed: state.redo, child: const Text('やり直す')),
             if (r != null)
               OutlinedButton(onPressed: _pick, child: const Text('路線を選ぶ')),
             if (s.stops.isNotEmpty)
@@ -123,7 +123,7 @@ class _AtlasPanelState extends State<AtlasPanel>
           _gap,
           switch (PanelTab.values[_tabs.index]) {
             PanelTab.result => r == null
-                ? const Text('停留所を 2 か所以上置くと、結果が出ます。')
+                ? const Text('停留所を 2 か所以上置くと、ここに結果が出ます。')
                 : _ResultTab(state, r),
             PanelTab.service => _ServiceTab(state),
             PanelTab.stops => _StopsTab(state, r),
@@ -153,8 +153,8 @@ class _Headline extends StatelessWidget {
       unit: '人',
       caption: full
           ? '定員いっぱいです。乗りたい人は ${comma(r.demand)} 人'
-          : '実際は ${rough(r.riders * trust.low)}〜'
-              '${rough(r.riders * trust.high)} 人くらいの幅で外れます',
+          : '外れる幅の目安 ${rough(r.riders * trust.low)}〜'
+              '${rough(r.riders * trust.high)}$nbsp人',
     );
   }
 }
@@ -306,8 +306,9 @@ class _ResultTab extends StatelessWidget {
       Km1Alert(
         status: Km1AlertStatus.warning,
         title: '目安として使ってください',
-        body: '式に使っていない ${trust.routes} 路線で確かめた誤差は、'
+        body: '実在の ${trust.routes} 路線で、式に使わずに確かめた誤差は、'
             '真ん中の路線で ${trust.medianFactor.toStringAsFixed(1)} 倍です。'
+            '外れる幅の目安には、8 割の路線が収まりました。'
             '${switch (s.mode) {
           Mode.rail => '1 日 30 万人を超える大きな路線は、少なめに出ます。',
           Mode.bus => '東京・横浜・神戸の系統だけで確かめています。',
@@ -411,14 +412,11 @@ class _ServiceTab extends StatelessWidget {
         label: label,
         child: Align(
           alignment: Alignment.centerLeft,
-          child: SizedBox(
-            width: 288,
-            child: Km1Segmented<T>(
-              label: label,
-              value: value,
-              options: [for (final (v, text) in options) Km1SegmentOption(v, text)],
-              onChanged: onChanged,
-            ),
+          child: Km1Segmented<T>(
+            label: label,
+            value: value,
+            options: [for (final (v, text) in options) Km1SegmentOption(v, text)],
+            onChanged: onChanged,
           ),
         ),
       );

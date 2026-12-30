@@ -1,9 +1,23 @@
 """組み立てた Web 版を開いて画面を撮る（CI 用）。エラーがあれば失敗にする。"""
+import base64
+import json
+import pathlib
 import sys
 
 from playwright.sync_api import sync_playwright
 
+SAMPLES = json.loads((pathlib.Path(__file__).resolve().parent.parent
+                      / "data" / "samples.json").read_text(encoding="utf-8"))
+
+
+def link(name):
+    s = next(s for s in SAMPLES if s["name"] == name)
+    return base64.urlsafe_b64encode(
+        json.dumps(s, ensure_ascii=False).encode()).decode().rstrip("=")
+
+
 BASE = "http://localhost:8000/route-atlas/"
+COMPARE = []
 PAGES = [
     ("result", 1280, 800, "?demo=1"),
     ("service", 1280, 800, "?demo=1&tab=service"),
@@ -14,6 +28,9 @@ PAGES = [
     ("phone-long", 390, 2400, "?demo=1"),
     ("wide-long", 1280, 2600, "?demo=1"),
     ("dark", 1280, 800, "?demo=1"),
+    ("air", 1280, 1700, "?r=" + link("航空・羽田から新千歳")),
+    ("bus", 1280, 1700, "?r=" + link("バス・吉祥寺から調布")),
+    ("okinawa", 1280, 1700, "?r=" + link("沖縄・那覇から名護")),
 ]
 
 with sync_playwright() as p:
@@ -30,9 +47,93 @@ with sync_playwright() as p:
             print("console:", n, m.type, m.text[:400])
             if m.type in ("error", "warning") or "EXCEPTION" in m.text else None))
         page.goto(BASE + query)
-        page.wait_for_timeout(22000)
+        page.wait_for_timeout(16000)
         page.screenshot(path=f"/tmp/shot-{name}.png")
         context.close()
+
+    # 実際に操作して、編集・保存・比較・読み直しを確かめる
+    context = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = context.new_page()
+    page.on("pageerror", lambda e: errors.append(f"操作: {e}"))
+    page.on("console", lambda m: (
+        print("console: 操作", m.type, m.text[:400])
+        if m.type == "error" or "EXCEPTION" in m.text else None))
+    page.goto(BASE)
+    page.wait_for_timeout(22000)
+    page.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")
+    page.wait_for_timeout(1500)
+    step = [0]
+
+    def shot(name):
+        step[0] += 1
+        page.wait_for_timeout(1500)
+        page.screenshot(path=f"/tmp/shot-op{step[0]:02d}-{name}.png")
+
+    def press(role, name, nth=0, exact=False):
+        page.get_by_role(role, name=name, exact=exact).nth(nth).click(timeout=8000)
+        page.wait_for_timeout(1200)
+
+    def do(label, action):
+        try:
+            action()
+            print("console: 操作できた", label)
+        except Exception as e:
+            errors.append(f"操作できない: {label}: {str(e)[:300]}")
+
+    def draw():
+        for x, y in ((300, 420), (420, 470), (560, 380)):
+            page.mouse.click(x, y)
+            page.wait_for_timeout(900)
+    do("地図に 3 か所置く", draw)
+    shot("drawn")
+    do("元に戻す", lambda: press("button", "元に戻す"))
+    do("やり直す", lambda: press("button", "やり直す"))
+
+    def drag():
+        page.mouse.move(420, 470)
+        page.mouse.down()
+        page.mouse.move(440, 560, steps=8)
+        page.mouse.up()
+    do("停留所を動かす", drag)
+    shot("dragged")
+
+    def pick(name):
+        press("button", "路線を選ぶ")
+        press("button", name)
+    do("路線を選ぶ画面", lambda: press("button", "路線を選ぶ"))
+    shot("picker")
+    do("見本を開く", lambda: press("button", "東京・豊洲から住吉"))
+    do("保存の画面", lambda: press("tab", "保存・比較"))
+    do("保存", lambda: press("button", "保存", exact=True))
+    do("別の見本を開く", lambda: pick("横浜・中山から根岸"))
+    do("結果に切り替え", lambda: press("tab", "結果"))
+    do("保存の画面", lambda: press("tab", "保存・比較"))
+    do("保存 2", lambda: press("button", "保存", exact=True))
+    shot("saved")
+
+    def compare():
+        boxes = page.get_by_role("checkbox")
+        print("console: 印の数", boxes.count())
+        for x, y in COMPARE:
+            page.mouse.click(x, y)
+            page.wait_for_timeout(800)
+    page.reload()
+    page.wait_for_timeout(20000)
+    page.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")
+    page.wait_for_timeout(1500)
+    do("読み直しても保存が残る", lambda: press("tab", "保存・比較"))
+    shot("restored")
+    do("地図に重ねるもの", lambda: press("button", "地図に重ねるもの"))
+    shot("layers")
+    do("閉じる", lambda: press("button", "閉じる"))
+    do("条件", lambda: press("tab", "条件"))
+    do("バスにする", lambda: page.get_by_label("バス", exact=True).first.click(timeout=8000))
+    shot("bus")
+    do("停留所", lambda: press("tab", "停留所"))
+    shot("stops")
+    with open("/tmp/shot-semantics.txt", "w") as f:
+        f.write(page.locator("flt-semantics-host").first.inner_html()[:60000])
+    context.close()
     browser.close()
 if errors:
     sys.exit("\n".join(errors))

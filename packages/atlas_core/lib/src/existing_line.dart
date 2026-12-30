@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'geo.dart';
 import 'model.dart';
 
@@ -41,22 +43,17 @@ class ExistingLine {
   }
 }
 
-/// 乗車人数が近い実在の路線。長さが半分から 2 倍のものを優先する。
+/// 規模の近い実在の路線。乗車人数の近さを主に、長さの近さも見る。
 List<ExistingLine> similarLines(
     List<ExistingLine> lines, double riders, double lengthKm,
     {int count = 3, String? exclude}) {
-  if (riders <= 0) return const [];
+  if (riders <= 0 || lengthKm <= 0) return const [];
   double gap(ExistingLine l) =>
-      (l.riders > riders ? l.riders / riders : riders / l.riders);
+      math.log(l.riders / riders).abs() +
+      0.4 * math.log(l.lengthKm / lengthKm).abs();
   final pool = [
     for (final l in lines)
-      if (l.comparable && l.riders > 0 && l.name != exclude) l
-  ];
-  final near = [
-    for (final l in pool)
-      if (l.lengthKm >= lengthKm / 2 && l.lengthKm <= lengthKm * 2) l
-  ];
-  final use = near.length >= count ? near : pool;
-  use.sort((a, b) => gap(a).compareTo(gap(b)));
-  return use.take(count).toList();
+      if (l.comparable && l.riders > 0 && l.lengthKm > 0 && l.name != exclude) l
+  ]..sort((a, b) => gap(a).compareTo(gap(b)));
+  return pool.take(count).toList();
 }
