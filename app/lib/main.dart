@@ -31,7 +31,7 @@ class Preset {
 }
 
 const presets = {
-  Mode.rail: Preset('鉄道', 35, 250, 2000, 100, 300, 600),
+  Mode.rail: Preset('鉄道', 35, 250, 2000, 150, 400, 1200),
   Mode.bus: Preset('バス', 15, 230, 1000, 60, 200, 70),
   Mode.air: Preset('航空', 600, 15000, 60000, 5, 40, 180),
 };
@@ -76,7 +76,7 @@ class _AtlasScreenState extends State<AtlasScreen> {
   final _stops = <LatLon>[];
   var _mode = Mode.rail;
   late double _speed, _fare;
-  late int _trips;
+  late int _trips, _seats;
   var _demo = false;
 
   @override
@@ -93,6 +93,7 @@ class _AtlasScreenState extends State<AtlasScreen> {
     _speed = p.speed;
     _fare = p.fare;
     _trips = p.trips;
+    _seats = p.seats;
   }
 
   Result? _result(Data data) {
@@ -103,7 +104,7 @@ class _AtlasScreenState extends State<AtlasScreen> {
         mode: _mode,
         stops: [for (final (i, p) in _stops.indexed) Stop('${i + 1}', p)],
         tripsPerDay: _trips,
-        seats: presets[_mode]!.seats,
+        seats: _seats,
         fareYen: _fare,
         speedKmh: _speed,
       ),
@@ -270,6 +271,9 @@ class _AtlasScreenState extends State<AtlasScreen> {
             p.fareMax / 200, (v) => _fare = v),
         _slider('便数（片道・1 日）', '$_trips 本', _trips.toDouble(), 1,
             p.tripsMax.toDouble(), 1, (v) => _trips = v.round()),
+        _slider('定員（1 本）', '${_comma(_seats.toDouble())} 人', _seats.toDouble(),
+            10, _mode == Mode.rail ? 3000 : _mode == Mode.air ? 500 : 200, 10,
+            (v) => _seats = v.round()),
         _slider('平均の速さ', '${_speed.round()} km/h', _speed, 8,
             _mode == Mode.air ? 900 : 120, 1, (v) => _speed = v),
         if (r != null) ..._results(r),
