@@ -361,11 +361,12 @@ class _ServiceTab extends StatelessWidget {
     final s = state.now;
     final air = s.mode == Mode.air, rail = s.mode == Mode.rail;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _choice<Mode>('交通機関', s.mode,
+      _choice<Mode>(context, '交通機関', s.mode,
           [for (final m in Mode.values) (m, m.label)], state.setMode),
       if (rail) ...[
         _gap,
         _choice<Structure>(
+            context,
             '造り',
             s.structure,
             [
@@ -406,17 +407,24 @@ class _ServiceTab extends StatelessWidget {
     ]);
   }
 
-  Widget _choice<T>(String label, T value, List<(T, String)> options,
-          ValueChanged<T> onChanged) =>
+  Widget _choice<T>(BuildContext context, String label, T value,
+          List<(T, String)> options, ValueChanged<T> onChanged) =>
       Km1Field(
         label: label,
         child: Align(
           alignment: Alignment.centerLeft,
-          child: Km1Segmented<T>(
-            label: label,
-            value: value,
-            options: [for (final (v, text) in options) Km1SegmentOption(v, text)],
-            onChanged: onChanged,
+          // KM1 v1.7.0 では、選んだ項目にマウスを乗せると地が明るくなり、
+          // 白い字が読めなくなる。直るまでは、乗せたときの色を付けない
+          child: Theme(
+            data: Theme.of(context).copyWith(hoverColor: Colors.transparent),
+            child: Km1Segmented<T>(
+              label: label,
+              value: value,
+              options: [
+                for (final (v, text) in options) Km1SegmentOption(v, text)
+              ],
+              onChanged: onChanged,
+            ),
           ),
         ),
       );

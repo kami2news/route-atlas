@@ -75,7 +75,7 @@ with sync_playwright() as p:
             action()
             print("console: 操作できた", label)
         except Exception as e:
-            errors.append(f"操作できない: {label}: {str(e)[:300]}")
+            errors.append(f"操作できない: {label}: {str(e)[:900]}")
 
     def draw():
         for x, y in ((300, 420), (420, 470), (560, 380)):
@@ -138,8 +138,27 @@ with sync_playwright() as p:
     do("条件", lambda: press("tab", "条件"))
     do("バスにする", lambda: center(page.get_by_role("radio", name="バス")))
     shot("bus")
-    do("停留所", lambda: press("tab", "停留所"))
+    do("停留所", lambda: center(page.get_by_role("tab", name="停留所")))
     shot("stops")
+
+    def real_line():
+        press("button", "路線を選ぶ")
+        page.get_by_role("textbox").first.fill("川和町")
+        page.wait_for_timeout(1500)
+        center(page.get_by_role("button", name="横浜市 4号"))
+        page.wait_for_timeout(1500)
+        center(page.get_by_role("tab", name="結果"))
+    do("実在の路線を駅名で探して開く", real_line)
+    shot("real-line")
+
+    def export(label, path):
+        with page.expect_download(timeout=8000) as d:
+            center(page.get_by_role("button", name=label))
+        d.value.save_as(path)
+    do("保存の画面", lambda: center(page.get_by_role("tab", name="保存・比較")))
+    do("CSV", lambda: export("CSV に書き出す", "/tmp/shot-out.csv"))
+    do("JSON", lambda: export("JSON に書き出す", "/tmp/shot-out.json"))
+    shot("exported")
     with open("/tmp/shot-semantics.txt", "w") as f:
         f.write(page.locator("flt-semantics-host").first.inner_html()[:60000])
     context.close()
