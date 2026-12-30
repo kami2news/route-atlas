@@ -1,17 +1,22 @@
 // 設計メモ（KM1 AGENTS.md 2.3）
 //   主役        = 引いた路線の 1 日の乗車人数（推計）
 //   主役の見せ方 = 大きな数字（Km1Figure）
-//   次の一歩    = 地図を押して停留所を置く
-//   画面の型    = 地図 ＋ 設定と結果の列
-//   まとまり    = 路線の条件・結果・停留所ごと
-import 'dart:convert';
-
+//   次の一歩    = 地図を押して停留所を置く（空のときは「見本か実在の路線を開く」）
+//   画面の型    = 地図 ＋ 詳細の列（スマホは上下）
+//   まとまり    = 結果・条件・停留所・保存と比較
+//   使う部品    = Km1Page・Km1Figure・Km1ListItem・Km1CompareTable・Km1Segmented・Km1Alert。
+//                 地図と、運賃の線・区間の棒は KM1 にないので自作
 import 'package:atlas_core/atlas_core.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:km1/km1.dart';
 import 'package:latlong2/latlong.dart' as ll;
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
+
+import 'atlas_data.dart';
+import 'atlas_state.dart';
+import 'map_view.dart';
+import 'panel.dart';
+import 'sheets.dart';
 
 void main() => runApp(MaterialApp(
       title: '路線アトラス',
@@ -21,48 +26,6 @@ void main() => runApp(MaterialApp(
       home: const AtlasScreen(),
     ));
 
-/// 交通機関ごとの初期値と、つまみの範囲。
-class Preset {
-  const Preset(this.label, this.speed, this.fare, this.fareMax, this.trips,
-      this.tripsMax, this.seats);
-  final String label;
-  final double speed, fare, fareMax;
-  final int trips, tripsMax, seats;
-}
-
-const presets = {
-  Mode.rail: Preset('鉄道', 35, 250, 2000, 150, 400, 1200),
-  Mode.bus: Preset('バス', 15, 230, 1000, 60, 200, 70),
-  Mode.air: Preset('航空', 600, 15000, 60000, 5, 40, 180),
-};
-
-/// `?demo=1` で開いたときと「見本を表示」で置く路線（大阪市内の東西）。
-const demoStops = [
-  LatLon(34.7025, 135.4959),
-  LatLon(34.6937, 135.5023),
-  LatLon(34.6766, 135.5015),
-  LatLon(34.6660, 135.5011),
-  LatLon(34.6459, 135.5133),
-];
-
-class Data {
-  Data(this.grid, this.rail);
-  final PopulationGrid grid;
-  final RailDemand rail;
-
-  static Future<Data> load() async {
-    final population = await rootBundle.load('assets/population.bin');
-    Future<Map<String, dynamic>> json(String name) async =>
-        jsonDecode(await rootBundle.loadString('assets/$name'))
-            as Map<String, dynamic>;
-    return Data(
-      PopulationGrid.fromBytes(population.buffer.asUint8List(
-          population.offsetInBytes, population.lengthInBytes)),
-      RailDemand(await json('model.json'), await json('rail.json')),
-    );
-  }
-}
-
 class AtlasScreen extends StatefulWidget {
   const AtlasScreen({super.key});
 
@@ -71,251 +34,125 @@ class AtlasScreen extends StatefulWidget {
 }
 
 class _AtlasScreenState extends State<AtlasScreen> {
-  final _data = Data.load();
+  late final Future<AtlasState> _state = _load();
   final _map = MapController();
-  final _stops = <LatLon>[];
-  var _mode = Mode.rail;
-  late double _speed, _fare;
-  late int _trips, _seats;
-  var _demo = false;
+  final _query = Uri.base.queryParameters;
+
+  Future<AtlasState> _load() async {
+    final data = await AtlasData.load();
+    final state = AtlasState(data);
+    // ?r= 共有リンク、?demo=1 見本
+    final shared = _query['r'];
+    await state.restore(
+        opened: shared != null
+            ? Scenario.fromLink(shared)
+            : _query['demo'] == '1'
+                ? data.samples.first
+                : null);
+    return state;
+  }
+
+  void _fit(AtlasState state) {
+    final fit = fitOf(state.now.stops);
+    if (fit != null) _map.fitCamera(fit);
+  }
+
+  Future<void> _search(AtlasState state) async {
+    final s = await showStationSearch(context, state.data);
+    if (s != null) _map.move(ll.LatLng(s.at.lat, s.at.lon), 14);
+  }
 
   @override
-  void initState() {
-    super.initState();
-    _reset(Mode.rail);
-    _demo = Uri.base.queryParameters['demo'] == '1';
-    if (_demo) _stops.addAll(demoStops);
-  }
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: FutureBuilder<AtlasState>(
+            future: _state,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Padding(
+                  padding: const EdgeInsets.all(Km1Space.lg),
+                  child: Km1Alert(
+                    status: Km1AlertStatus.danger,
+                    title: 'データを読み込めませんでした。通信を確かめて、開き直してください',
+                    body: '${snapshot.error}',
+                  ),
+                );
+              }
+              final state = snapshot.data;
+              if (state == null) {
+                return const Center(child: Text('全国の人口・駅・線路を読み込んでいます'));
+              }
+              return ListenableBuilder(
+                listenable: state,
+                builder: (context, _) => _screen(context, state),
+              );
+            },
+          ),
+        ),
+      );
 
-  void _reset(Mode mode) {
-    final p = presets[mode]!;
-    _mode = mode;
-    _speed = p.speed;
-    _fare = p.fare;
-    _trips = p.trips;
-    _seats = p.seats;
-  }
+  Widget _screen(BuildContext context, AtlasState state) =>
+      LayoutBuilder(builder: (context, size) {
+        final map = Stack(children: [
+          AtlasMap(
+            state: state,
+            controller: _map,
+            onStop: (i) => showStop(context, state, i),
+          ),
+          Positioned(
+            top: Km1Space.md,
+            left: Km1Space.md,
+            child: _MapButtons(
+              onSearch: () => _search(state),
+              onLayers: () => showLayers(context, state),
+              onFit: state.now.stops.isEmpty ? null : () => _fit(state),
+            ),
+          ),
+        ]);
+        final panel = AtlasPanel(
+          state: state,
+          onPicked: () => _fit(state),
+          initialTab: PanelTab.values.asNameMap()[_query['tab']] ??
+              PanelTab.result,
+        );
+        return size.maxWidth >= 900
+            ? Row(children: [
+                Expanded(child: map),
+                SizedBox(width: 420, child: panel),
+              ])
+            : Column(children: [
+                SizedBox(height: size.maxHeight * 0.45, child: map),
+                Expanded(child: panel),
+              ]);
+      });
+}
 
-  Result? _result(Data data) {
-    if (_stops.length < 2) return null;
-    return simulate(
-      data.grid,
-      Service(
-        mode: _mode,
-        stops: [for (final (i, p) in _stops.indexed) Stop('${i + 1}', p)],
-        tripsPerDay: _trips,
-        seats: _seats,
-        fareYen: _fare,
-        speedKmh: _speed,
-      ),
-      rail: data.rail,
-    );
-  }
-
-  void _showDemo() {
-    setState(() {
-      _reset(Mode.rail);
-      _stops
-        ..clear()
-        ..addAll(demoStops);
-    });
-    _map.move(const ll.LatLng(34.675, 135.505), 12);
-  }
+/// 地図の左上の操作。地図の上なので、面を塗って読めるようにする。
+class _MapButtons extends StatelessWidget {
+  const _MapButtons(
+      {required this.onSearch, required this.onLayers, required this.onFit});
+  final VoidCallback onSearch, onLayers;
+  final VoidCallback? onFit;
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: FutureBuilder<Data>(
-          future: _data,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return Center(child: Text('データを読み込めませんでした。${snapshot.error}'));
-            }
-            final data = snapshot.data;
-            if (data == null) {
-              return const Center(child: Text('全国の人口と駅のデータを読み込んでいます'));
-            }
-            return LayoutBuilder(builder: (context, size) {
-              final panel = _panel(context, _result(data));
-              return size.maxWidth >= 900
-                  ? Row(children: [
-                      Expanded(child: _mapView(context)),
-                      SizedBox(width: 400, child: panel),
-                    ])
-                  : Column(children: [
-                      SizedBox(
-                          height: size.maxHeight * 0.5,
-                          child: _mapView(context)),
-                      Expanded(child: panel),
-                    ]);
-            });
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _mapView(BuildContext context) {
     final c = context.km1;
-    final points = [for (final s in _stops) ll.LatLng(s.lat, s.lon)];
-    return FlutterMap(
-      mapController: _map,
-      options: MapOptions(
-        initialCenter: _demo
-            ? const ll.LatLng(34.675, 135.505)
-            : const ll.LatLng(35.68, 139.76),
-        initialZoom: _demo ? 12 : 11,
-        minZoom: 5,
-        maxZoom: 17,
-        onTap: (_, p) =>
-            setState(() => _stops.add(LatLon(p.latitude, p.longitude))),
+    Widget button(Km1BIconName icon, String label, VoidCallback run) =>
+        IconButton(
+            tooltip: label,
+            onPressed: run,
+            icon: Km1BIcon(icon, inherit: true));
+    return Material(
+      color: c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(Km1Radius.md),
+        side: BorderSide(color: c.strokeStrong),
       ),
-      children: [
-        TileLayer(
-          urlTemplate:
-              'https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',
-          userAgentPackageName: 'route_atlas',
-        ),
-        PolylineLayer(polylines: [
-          if (points.length > 1)
-            Polyline(points: points, color: c.brandStroke, strokeWidth: 4),
-        ]),
-        MarkerLayer(markers: [
-          for (final (i, p) in points.indexed)
-            Marker(
-              point: p,
-              width: 28,
-              height: 28,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: c.surface,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: c.brandStroke, width: 2),
-                ),
-                child: Center(
-                    child: Text('${i + 1}',
-                        style: Km1Text.caption1.copyWith(color: c.ink))),
-              ),
-            ),
-        ]),
-        const SimpleAttributionWidget(source: Text('地理院タイル')),
-      ],
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        button(Km1BIconName.search, '駅の場所へ移動', onSearch),
+        button(Km1BIconName.map, '地図に重ねるもの', onLayers),
+        if (onFit != null) button(Km1BIconName.expand, '路線の全体を表示', onFit!),
+      ]),
     );
   }
-
-  Widget _slider(String label, String text, double value, double min,
-      double max, double step, ValueChanged<double> onChanged) {
-    return Km1Field(
-      label: '$label  $text',
-      child: Slider(
-        value: value.clamp(min, max),
-        min: min,
-        max: max,
-        divisions: ((max - min) / step).round(),
-        onChanged: (v) => setState(() => onChanged(v)),
-      ),
-    );
-  }
-
-  Widget _panel(BuildContext context, Result? r) {
-    final p = presets[_mode]!;
-    return Km1Page(
-      title: '路線アトラス',
-      subtitle: _stops.isEmpty ? '地図を押して停留所を置きます' : '停留所 ${_stops.length} か所',
-      children: [
-        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (r == null)
-          const Text('停留所を 2 か所以上置くと、推計が出ます。')
-        else
-          Km1Figure(
-            label: '1 日の乗車（推計）',
-            value: _comma(r.riders),
-            unit: '人',
-            caption: r.calibrated
-                ? '未学習の路線での誤差は中央値 1.64 倍'
-                : '実績と照合していない仮の式',
-          ),
-        const SizedBox(height: Km1Space.md),
-        Wrap(spacing: Km1Space.sm, runSpacing: Km1Space.sm, children: [
-          OutlinedButton(
-            onPressed: _stops.isEmpty
-                ? null
-                : () => setState(() => _stops.removeLast()),
-            child: const Text('1 つ戻す'),
-          ),
-          OutlinedButton(
-            onPressed:
-                _stops.isEmpty ? null : () => setState(() => _stops.clear()),
-            child: const Text('すべて消す'),
-          ),
-          TextButton(onPressed: _showDemo, child: const Text('見本を表示')),
-        ]),
-        const SizedBox(height: Km1Space.lg),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: IntrinsicWidth(
-            child: Km1Segmented<Mode>(
-              label: '交通機関',
-              value: _mode,
-              options: [
-                for (final e in presets.entries)
-                  Km1SegmentOption(e.key, e.value.label),
-              ],
-              onChanged: (m) => setState(() => _reset(m)),
-            ),
-          ),
-        ),
-        const SizedBox(height: Km1Space.md),
-        _slider('運賃', '${_comma(_fare)} 円', _fare, 0, p.fareMax,
-            p.fareMax / 200, (v) => _fare = v),
-        _slider('便数（片道・1 日）', '$_trips 本', _trips.toDouble(), 1,
-            p.tripsMax.toDouble(), 1, (v) => _trips = v.round()),
-        _slider('定員（1 本）', '${_comma(_seats.toDouble())} 人', _seats.toDouble(),
-            10, _mode == Mode.rail ? 3000 : _mode == Mode.air ? 500 : 200, 10,
-            (v) => _seats = v.round()),
-        _slider('平均の速さ', '${_speed.round()} km/h', _speed, 8,
-            _mode == Mode.air ? 900 : 120, 1, (v) => _speed = v),
-        if (r != null) ..._results(r),
-        ]),
-      ],
-    );
-  }
-
-  List<Widget> _results(Result r) => [
-        const SizedBox(height: Km1Space.xxl),
-        Wrap(spacing: Km1Space.xxl, runSpacing: Km1Space.lg, children: [
-          Km1Figure(label: '路線の長さ', value: r.lengthKm.toStringAsFixed(1), unit: 'km'),
-          Km1Figure(label: '必要な車両', value: '${r.vehicles}', unit: _mode == Mode.air ? '機' : '編成・台'),
-          Km1Figure(label: '混雑する区間の乗車率', value: _comma(r.peakLoad * 100), unit: '%'),
-          Km1Figure(label: '運賃収入（1 日）', value: _comma(r.revenueYen / 10000), unit: '万円'),
-          Km1Figure(label: '運行費（1 日）', value: _comma(r.operatingCostYen / 10000), unit: '万円'),
-        ]),
-        const SizedBox(height: Km1Space.lg),
-        const Km1Alert(
-          status: Km1AlertStatus.warning,
-          title: '目安として使ってください',
-          body: '運行費の単価は仮置きで、建設費は含みません。'
-              '運賃・便数・速さを変えたときの増減も実績で確かめていません。',
-        ),
-        const SizedBox(height: Km1Space.xxxl),
-        const Text('停留所ごとの乗り降り（1 日）', style: Km1Text.subtitle2),
-        const Divider(),
-        for (final (i, use) in r.stopUse.indexed)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: Km1Space.xs),
-            child: Row(children: [
-              Expanded(child: Text('停留所 ${i + 1}')),
-              Text('${_comma(use)} 人'),
-            ]),
-          ),
-        const SizedBox(height: Km1Space.xxl),
-        const Text(
-          '出典：総務省統計局「令和2年国勢調査」、国土交通省「国土数値情報」を加工して作成',
-          style: Km1Text.caption1,
-        ),
-      ];
 }
-
-String _comma(double v) => v.round().toString().replaceAllMapped(
-    RegExp(r'(?<=\d)(?=(\d{3})+$)'), (_) => ',');

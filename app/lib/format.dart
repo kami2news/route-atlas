@@ -1,0 +1,28 @@
+/// 画面に出す数の書き方。数と単位の間は、改行しない空白にする。
+const nbsp = '\u00A0';
+
+String comma(num v) {
+  final text = v.abs().round().toString().replaceAllMapped(
+      RegExp(r'(?<=\d)(?=(\d{3})+$)'), (_) => ',');
+  return v.round() < 0 ? '−$text' : text;
+}
+
+/// 推計の幅など、細かい桁に意味がない数。上から 2 桁で丸める。
+String rough(double v) {
+  if (v < 10) return comma(v);
+  var unit = 1.0;
+  while (v / unit >= 100) {
+    unit *= 10;
+  }
+  return comma((v / unit).round() * unit);
+}
+
+/// 円を「億円」か「万円」にする。
+(String, String) yen(double v) => v.abs() >= 1e8
+    ? ((v < 0 ? '−' : '') + (v.abs() / 1e8).toStringAsFixed(1), '億円')
+    : (comma(v / 1e4), '万円');
+
+String yenText(double v) {
+  final (n, unit) = yen(v);
+  return '$n$nbsp$unit';
+}

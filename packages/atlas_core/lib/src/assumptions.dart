@@ -60,7 +60,7 @@ class Assumptions {
   );
   static const air = Assumptions(
     detour: 1.06, refTrips: 10, refSpeed: 600, maxWaitMinutes: 60,
-    peakShare: 0.12, valueOfTimeYenPerMin: 100, logitScaleMinutes: 60,
+    peakShare: 1 / 18, valueOfTimeYenPerMin: 100, logitScaleMinutes: 60,
     turnaroundMinutes: 45,
   );
 
