@@ -43,8 +43,8 @@ class DemandModel {
         newLines = [
           for (final v in (railModel['validation']['new_lines'] as List)
               .cast<List<dynamic>>())
-            NewLine(v[0] as int, '${v[1]} ${v[2]}', (v[4] as num).toDouble(),
-                (v[5] as num).toDouble())
+            NewLine(v[0] as int, v[1] as String, (v[3] as num).toDouble(),
+                (v[4] as num).toDouble())
         ],
         reliability = {
           Mode.rail: _reliability(
