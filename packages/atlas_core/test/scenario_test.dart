@@ -81,4 +81,38 @@ void main() {
     expect(near.length, 3);
     expect(near.first.riders, inInclusiveRange(30000, 80000));
   });
+
+  test('今ある線路をたどると、直線より少し長い道のりになる', () {
+    final shapes = <String, List<List<LatLon>>>{};
+    for (final l in (read('lines.json') as List).cast<List<dynamic>>()) {
+      for (final flat in (l[2] as List).cast<List<dynamic>>()) {
+        var lat = 0, lon = 0;
+        (shapes[l[0] as String] ??= []).add([
+          for (var i = 0; i < flat.length; i += 2)
+            LatLon((lat += flat[i] as int) / 1e5,
+                (lon += flat[i + 1] as int) / 1e5),
+        ]);
+      }
+    }
+    final router = TrackRouter(shapes);
+    final green = ExistingLine.fromJson((read('existing.json') as List)
+        .cast<List<dynamic>>()
+        .firstWhere((l) => (l[0] as String).startsWith('横浜市 4号')));
+    var along = 0.0;
+    for (var i = 0; i < green.stops.length - 1; i++) {
+      final p = router.along(
+          green.name, green.stops[i].at, green.stops[i + 1].at);
+      expect(p, isNotNull, reason: green.stops[i].name);
+      along += p!.km;
+    }
+    // 営業キロは 13.0 km
+    expect(along, inInclusiveRange(12.5, 13.5));
+    expect(router.along('ない路線', a, b), isNull);
+    expect(router.along(green.name, a, b), isNull);
+  });
+
+  test('道のりを渡した区間は、それを路線の長さに使う', () {
+    final r = simulate(model, scenario.serviceOn([10]));
+    expect(r.lengthKm, 10);
+  });
 }

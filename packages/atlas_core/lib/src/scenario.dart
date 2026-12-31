@@ -18,6 +18,7 @@ class Scenario {
     this.farePerKm = 0,
     this.okuPerKm,
     this.line,
+    this.follow = false,
   });
 
   /// 交通機関ごとの初期値。
@@ -65,6 +66,7 @@ class Scenario {
       okuPerKm:
           j['okuPerKm'] == null ? null : number('okuPerKm', 0, 0, 5000),
       line: j['line'] as String?,
+      follow: j['follow'] == true,
     );
   }
 
@@ -95,17 +97,20 @@ class Scenario {
   final double fare, farePerKm, speed;
   final double? okuPerKm; // null なら造りごとの目安
   final String? line; // もとにした実在の路線
+  final bool follow; // 今ある線路に沿わせる
 
-  Service get service => Service(
+  Service get service => serviceOn(null);
+
+  Service serviceOn(List<double?>? sectionKm) => Service(
         mode: mode, stops: stops, tripsPerDay: trips, seats: seats,
         fareYen: fare, farePerKmYen: farePerKm, speedKmh: speed,
-        structure: structure, okuPerKm: okuPerKm,
+        structure: structure, okuPerKm: okuPerKm, sectionKm: sectionKm,
       );
 
   Scenario copyWith({
     String? name, Structure? structure, List<Stop>? stops, int? trips,
     int? seats, double? fare, double? farePerKm, double? speed,
-    double? Function()? okuPerKm,
+    double? Function()? okuPerKm, bool? follow,
   }) =>
       Scenario(
         name: name ?? this.name,
@@ -119,6 +124,7 @@ class Scenario {
         speed: speed ?? this.speed,
         okuPerKm: okuPerKm == null ? this.okuPerKm : okuPerKm(),
         line: line,
+        follow: follow ?? this.follow,
       );
 
   Map<String, dynamic> toJson() => {
@@ -135,6 +141,7 @@ class Scenario {
         'speed': speed,
         if (okuPerKm != null) 'okuPerKm': okuPerKm,
         if (line != null) 'line': line,
+        if (follow) 'follow': true,
       };
 
   /// 共有の URL に入れる文字列。

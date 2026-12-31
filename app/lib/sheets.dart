@@ -1,3 +1,4 @@
+import 'package:atlas_core/atlas_core.dart';
 import 'package:km1/km1.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,12 +15,14 @@ Future<bool> showRoutePicker(BuildContext context, AtlasState state) async =>
     ) ??
     false;
 
-/// 駅の名前で場所を探す。
-Future<Station?> showStationSearch(BuildContext context, AtlasData data) =>
-    showKm1BottomSheet<Station>(
+/// 駅の名前で場所を探す。2 つ目の値は、停留所に足すかどうか。
+Future<(Station, bool)?> showStationSearch(
+        BuildContext context, AtlasState state) =>
+    showKm1BottomSheet<(Station, bool)>(
       context: context,
-      title: '駅の場所へ移動',
-      builder: (_) => _StationSearch(data),
+      title: '駅を探す',
+      builder: (_) => _StationSearch(state.data,
+          canAdd: state.now.mode != Mode.air),
     );
 
 Future<void> showLayers(BuildContext context, AtlasState state) =>
@@ -94,6 +97,15 @@ class _RoutePickerState extends State<_RoutePicker> {
     ];
     const most = 40;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SizedBox(height: Km1Space.sm),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: FilledButton(
+          onPressed: () => _open(() => widget.state
+              .open(Scenario.initial(widget.state.now.mode))),
+          child: const Text('新しい路線を引く'),
+        ),
+      ),
       _SearchField(
         label: '路線名か駅名',
         hint: '例：山手線、上大岡',
@@ -130,8 +142,9 @@ class _RoutePickerState extends State<_RoutePicker> {
 }
 
 class _StationSearch extends StatefulWidget {
-  const _StationSearch(this.data);
+  const _StationSearch(this.data, {required this.canAdd});
   final AtlasData data;
+  final bool canAdd;
 
   @override
   State<_StationSearch> createState() => _StationSearchState();
@@ -155,7 +168,7 @@ class _StationSearchState extends State<_StationSearch> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _SearchField(
         label: '駅名',
-        hint: '例：新大阪',
+        hint: widget.canAdd ? '押すとその場所へ移動し、＋で路線に足します' : '例：新大阪',
         onChanged: (v) =>
             setState(() => _query = v.trim().replaceAll(RegExp(r'駅$'), '')),
       ),
@@ -164,7 +177,14 @@ class _StationSearchState extends State<_StationSearch> {
           title: s.name,
           description: s.lines.join('、'),
           meta: s.daily == null ? null : '${comma(s.daily!)}$nbsp人/日',
-          onTap: () => Navigator.of(context).pop(s),
+          onTap: () => Navigator.of(context).pop((s, false)),
+          trailing: widget.canAdd
+              ? IconButton(
+                  tooltip: '${s.name} を終点の次に足す',
+                  onPressed: () => Navigator.of(context).pop((s, true)),
+                  icon: const Km1BIcon(Km1BIconName.add, inherit: true),
+                )
+              : null,
         ),
       if (_query.isNotEmpty && hits.isEmpty)
         Km1EmptyState(title: '「$_query」という駅はありません'),

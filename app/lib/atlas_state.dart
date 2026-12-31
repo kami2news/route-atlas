@@ -35,6 +35,14 @@ class Move extends Placing {
   final int index;
 }
 
+/// 「見る」のときに押した場所。まだ路線には入れていない。
+class Spot {
+  const Spot(this.stop, this.station, this.section);
+  final Stop stop;
+  final Station? station;
+  final int? section; // 路線の線を押したときの、区間の番号
+}
+
 /// 画面の状態。路線案の編集・取り消し・保存を受け持つ。
 class AtlasState extends ChangeNotifier {
   AtlasState(this.data);
@@ -46,6 +54,9 @@ class AtlasState extends ChangeNotifier {
   final compared = <String>{}; // 比べる路線の名前
   final layers = {MapLayer.tracks, MapLayer.stations};
   Placing placing = const Append();
+  bool drawing = true; // 地図を押すと停留所が増えるか
+  Spot? spot;
+  Scenario? _base; // 差を見せるときの、変更前の路線
   bool storageFailed = false;
   SharedPreferences? _store;
 
@@ -68,6 +79,7 @@ class AtlasState extends ChangeNotifier {
       storageFailed = true; // 保存できない環境でも、試算は使える
     }
     if (opened != null) _now = opened;
+    drawing = _now.stops.length < 2;
     notifyListeners();
   }
 
@@ -144,7 +156,9 @@ class AtlasState extends ChangeNotifier {
       _undo.add(_now);
       if (_undo.length > 100) _undo.removeAt(0);
       _redo.clear();
+      _base = _now;
     }
+    spot = null;
     _now = next;
     _write();
     notifyListeners();
@@ -154,6 +168,13 @@ class AtlasState extends ChangeNotifier {
   void checkpoint() {
     _undo.add(_now);
     _redo.clear();
+    _base = _now;
+  }
+
+  /// 直前の変更の前の結果。交通機関ごと変えたときや、開き直したときは null。
+  Result? get before {
+    final b = _base;
+    return b == null || b.mode != _now.mode ? null : resultOf(b);
   }
 
   void undo() {
@@ -161,6 +182,7 @@ class AtlasState extends ChangeNotifier {
     _redo.add(_now);
     _now = _undo.removeLast();
     placing = const Append();
+    _base = spot = null;
     _write();
     notifyListeners();
   }
@@ -170,13 +192,23 @@ class AtlasState extends ChangeNotifier {
     _undo.add(_now);
     _now = _redo.removeLast();
     placing = const Append();
+    _base = spot = null;
     _write();
     notifyListeners();
   }
 
   void open(Scenario s) {
     placing = const Append();
+    drawing = s.stops.length < 2;
     edit(s);
+    _base = null;
+  }
+
+  void setDrawing(bool on) {
+    drawing = on;
+    spot = null;
+    placing = const Append();
+    notifyListeners();
   }
 
   void openExisting(ExistingLine l) => open(Scenario(
@@ -190,6 +222,7 @@ class AtlasState extends ChangeNotifier {
         farePerKm: 0,
         speed: 35,
         line: l.name,
+        follow: true,
       ));
 
   void setMode(Mode mode) => edit(Scenario.initial(mode,
@@ -198,6 +231,7 @@ class AtlasState extends ChangeNotifier {
 
   void setPlacing(Placing p) {
     placing = p;
+    spot = null;
     notifyListeners();
   }
 
@@ -206,22 +240,59 @@ class AtlasState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 地図を押したとき。[section] は、路線の線を押したときの区間の番号。
+  void press(LatLon at, double snapKm, int? section) {
+    if (drawing || placing is! Append) {
+      if (section != null && placing is Append) {
+        placing = InsertAfter(section);
+      }
+      place(at, snapKm);
+      return;
+    }
+    spot = spot == null
+        ? Spot(_stopAt(at, snapKm), data.stationNear(at, snapKm), section)
+        : null;
+    notifyListeners();
+  }
+
+  /// 見ている場所を路線に入れる。
+  void addSpot({required bool between}) {
+    final s = spot;
+    if (s == null) return;
+    addStop(s.stop, after: between ? s.section : null);
+  }
+
+  /// [after] 番目の次に入れる。null なら終点の先。
+  void addStop(Stop stop, {int? after}) {
+    final stops = [..._now.stops];
+    if (stops.length >= Scenario.maxStops) return;
+    final i = after == null ? stops.length : after + 1;
+    // 隣と同じ場所には置かない
+    for (final near in [i - 1, i]) {
+      if (near >= 0 &&
+          near < stops.length &&
+          stops[near].at.kmTo(stop.at) < 0.01) {
+        return;
+      }
+    }
+    placing = const Append();
+    edit(_now.copyWith(stops: stops..insert(i, stop)));
+  }
+
   /// 地図を押した場所を停留所にする。[snapKm] 以内に駅があれば、その駅に置く。
   void place(LatLon at, double snapKm) {
-    final stops = [..._now.stops];
-    if (stops.length >= Scenario.maxStops && placing is! Move) return;
     final stop = _stopAt(at, snapKm);
     switch (placing) {
       case Append():
-        if (stops.isNotEmpty && stops.last.at.kmTo(stop.at) < 0.01) return;
-        stops.add(stop);
+        addStop(stop);
       case InsertAfter(:final index):
-        stops.insert(index + 1, stop);
+        addStop(stop, after: index);
       case Move(:final index):
-        stops[index] = stop;
+        placing = const Append();
+        edit(_now.copyWith(stops: [..._now.stops]..[index] = stop));
     }
     placing = const Append();
-    edit(_now.copyWith(stops: stops));
+    notifyListeners();
   }
 
   void moveStop(int index, LatLon at, double snapKm) {
@@ -234,18 +305,8 @@ class AtlasState extends ChangeNotifier {
       final a = data.model.nearestAirport(at);
       return Stop(a.name, a.at);
     }
-    Station? best;
-    var gap = snapKm;
-    for (final s in data.stations) {
-      if ((s.at.lat - at.lat).abs() > 0.1) continue;
-      final d = s.at.kmTo(at);
-      // 同じ場所の駅は、利用者の多いほうを選ぶ
-      if (d < gap || (d < gap + 0.05 && (s.daily ?? 0) > (best?.daily ?? 0))) {
-        best = s;
-        gap = d;
-      }
-    }
-    if (best != null) return Stop(best.name, best.at);
+    final station = data.stationNear(at, snapKm);
+    if (station != null) return Stop(station.name, station.at);
     var n = 1;
     while (_now.stops.any((s) => s.name == '新しい停留所 $n')) {
       n++;
@@ -285,7 +346,31 @@ class AtlasState extends ChangeNotifier {
     if (s.stops.length < 2) return null;
     if (_results.length > 300) _results.clear();
     return _results[s.toLink()] ??=
-        simulate(data.model, s.service, site: _siteOf(s));
+        simulate(data.model,
+            s.serviceOn([for (final p in pathsOf(s)) p?.km]),
+            site: _siteOf(s));
+  }
+
+  final _paths = <String, SectionPath?>{};
+
+  /// 区間ごとの道すじ。直線で結ぶ区間は null。
+  List<SectionPath?> pathsOf(Scenario s) => [
+        for (var i = 0; i < s.stops.length - 1; i++)
+          s.follow && s.mode == Mode.rail
+              ? _path(s.stops[i].at, s.stops[i + 1].at)
+              : null
+      ];
+
+  SectionPath? _path(LatLon a, LatLon b) {
+    if (_paths.length > 2000) _paths.clear();
+    return _paths.putIfAbsent('${a.lat},${a.lon},${b.lat},${b.lon}', () {
+      SectionPath? best;
+      for (final line in data.linesAt(a).intersection(data.linesAt(b))) {
+        final p = data.router.along(line, a, b);
+        if (p != null && (best == null || p.km < best.km)) best = p;
+      }
+      return best;
+    });
   }
 
   Result? get result => resultOf(_now);

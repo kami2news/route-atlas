@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:atlas_core/atlas_core.dart';
 import 'package:flutter/services.dart';
@@ -30,6 +31,40 @@ class AtlasData {
   final List<TrackShape> tracks;
   final List<ExistingLine> existing;
   final List<Scenario> samples;
+
+  late final router = TrackRouter(() {
+    final shapes = <String, List<List<LatLon>>>{};
+    for (final t in tracks) {
+      (shapes[t.name] ??= []).add(
+          [for (final p in t.points) LatLon(p.latitude, p.longitude)]);
+    }
+    return shapes;
+  }());
+
+  /// [km] 以内の駅のうち、いちばん近いもの。同じ場所なら利用者の多いほう。
+  Station? stationNear(LatLon at, double km) {
+    Station? best;
+    var gap = km;
+    for (final s in stations) {
+      if ((s.at.lat - at.lat).abs() > km / 100) continue;
+      final d = s.at.kmTo(at);
+      if (d < gap ||
+          (best != null &&
+              d < gap + 0.05 &&
+              (s.daily ?? 0) > (best.daily ?? 0))) {
+        best = s;
+        gap = math.min(gap, d);
+      }
+    }
+    return best;
+  }
+
+  /// [at] の近くを通る路線の名前。
+  Set<String> linesAt(LatLon at) => {
+        for (final s in stations)
+          if ((s.at.lat - at.lat).abs() < 0.006 && s.at.kmTo(at) < 0.5)
+            ...s.lines,
+      };
 
   static Future<AtlasData> load() async {
     Future<dynamic> json(String name) async =>

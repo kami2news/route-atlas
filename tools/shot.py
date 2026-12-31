@@ -90,12 +90,26 @@ with sync_playwright() as p:
         page.mouse.up()
     do("停留所を動かす", drag)
     shot("dragged")
+    do("線を押して途中に足す", lambda: page.mouse.click(370, 490))
+    shot("inserted")
+
+    def keys():
+        page.keyboard.press("Control+z")
+        page.wait_for_timeout(600)
+        page.keyboard.press("Control+z")
+        page.wait_for_timeout(600)
+        page.keyboard.press("Control+y")
+        page.wait_for_timeout(600)
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(600)
+        page.mouse.click(300, 250)
+    do("キーで戻す・見るに変えて場所を押す", keys)
+    shot("spot")
     # ここから先は、読み上げ用の名前でボタンを探して押す
     page.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")
     page.wait_for_timeout(1500)
     do("元に戻す", lambda: press("button", "元に戻す"))
     do("やり直す", lambda: press("button", "やり直す"))
-
 
     def pick(name):
         press("button", "路線を選ぶ")
@@ -147,7 +161,7 @@ with sync_playwright() as p:
         page.wait_for_timeout(1500)
         center(page.get_by_role("button", name="横浜市 4号"))
         page.wait_for_timeout(1500)
-        center(page.get_by_role("tab", name="結果"))
+        center(page.get_by_role("tab", name="条件"))
     do("実在の路線を駅名で探して開く", real_line)
     shot("real-line")
 
@@ -159,8 +173,34 @@ with sync_playwright() as p:
     do("CSV", lambda: export("CSV に書き出す", "/tmp/shot-out.csv"))
     do("JSON", lambda: export("JSON に書き出す", "/tmp/shot-out.json"))
     shot("exported")
+    do("リンクをコピー", lambda: press("button", "この路線のリンクをコピー"))
+    shot("shared")
+
+    def search_add():
+        press("button", "駅を探す")
+        page.get_by_role("textbox").first.fill("新綱島")
+        page.wait_for_timeout(1500)
+        center(page.get_by_role("button", name="新綱島 を終点の次に足す"))
+        page.wait_for_timeout(1500)
+        assert page.get_by_role("button", name="停留所 11 新綱島").count() == 1
+    do("駅名で探して足す", search_add)
+    shot("searched")
     with open("/tmp/shot-semantics.txt", "w") as f:
         f.write(page.locator("flt-semantics-host").first.inner_html()[:60000])
+    context.close()
+
+    # スマホの大きさで、地図の広さを変える
+    context = browser.new_context(viewport={"width": 390, "height": 844},
+                                  has_touch=True)
+    page = context.new_page()
+    page.on("pageerror", lambda e: errors.append(f"スマホ: {e}"))
+    page.goto(BASE + "?demo=1&tab=service")
+    page.wait_for_timeout(16000)
+    shot("phone-service")
+    do("地図を広げる", lambda: page.mouse.click(195, 844 * 0.42 + 12))
+    shot("phone-map")
+    do("駅を押す", lambda: page.mouse.click(120, 420))
+    shot("phone-spot")
     context.close()
     browser.close()
 if errors:

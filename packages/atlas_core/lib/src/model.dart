@@ -22,6 +22,7 @@ class Service {
     this.structure = Structure.elevated,
     this.okuPerKm,
     this.operatingHours = 18,
+    this.sectionKm,
   });
 
   final Mode mode;
@@ -34,6 +35,9 @@ class Service {
   final double? okuPerKm; // 建設費の単価を自分で決めるとき（億円 / km）
   final double speedKmh; // 停車時間を含む平均の速さ
   final double operatingHours;
+
+  /// 区間ごとの道のり。null の区間は、直線距離に一定の倍率を掛ける。
+  final List<double?>? sectionKm;
 
   double fareFor(double km) => fareYen + farePerKmYen * km;
 }
@@ -129,7 +133,7 @@ Result simulate(DemandModel model, Service s, {String? exclude, Site? site}) {
 
   final section = [
     for (var i = 0; i < n - 1; i++)
-      s.stops[i].at.kmTo(s.stops[i + 1].at) * a.detour
+      s.sectionKm?[i] ?? s.stops[i].at.kmTo(s.stops[i + 1].at) * a.detour
   ];
   final at = [0.0]; // 始点からの道のり
   for (final km in section) {

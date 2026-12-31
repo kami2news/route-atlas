@@ -65,12 +65,53 @@ class _AtlasMapState extends State<AtlasMap> {
     return _tracks!;
   }
 
+  /// 停留所を動かしている間は、線も一緒に動かす。
+  ll.LatLng _pointOf(int i) => _drag?.$1 == i
+      ? widget.controller.camera.screenOffsetToLatLng(_drag!.$2)
+      : toMap(state.now.stops[i].at);
+
+  /// 区間ごとの、地図に描く点。
+  List<List<ll.LatLng>> _sections() {
+    final paths = state.pathsOf(state.now);
+    return [
+      for (final (i, p) in paths.indexed)
+        p == null || _drag?.$1 == i || _drag?.$1 == i + 1
+            ? [_pointOf(i), _pointOf(i + 1)]
+            : [for (final q in p.points) toMap(q)]
+    ];
+  }
+
+  /// 押した場所から 10 px 以内を通る区間。
+  int? _sectionAt(Offset at) {
+    final camera = widget.controller.camera;
+    int? best;
+    var gap = 10.0;
+    for (final (i, points) in _sections().indexed) {
+      final o = [for (final p in points) camera.latLngToScreenOffset(p)];
+      for (var k = 0; k < o.length - 1; k++) {
+        final d = o[k + 1] - o[k];
+        final len = d.distanceSquared;
+        final t = len == 0
+            ? 0.0
+            : (((at - o[k]).dx * d.dx + (at - o[k]).dy * d.dy) / len)
+                .clamp(0.0, 1.0);
+        final far = (at - (o[k] + d * t)).distance;
+        if (far < gap) {
+          gap = far;
+          best = i;
+        }
+      }
+    }
+    return best;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.km1;
     final s = state.now;
     final result = state.result;
-    final points = [for (final p in s.stops) toMap(p.at)];
+    final points = [for (var i = 0; i < s.stops.length; i++) _pointOf(i)];
+    final spot = state.spot;
     final top = result == null || result.sectionRiders.isEmpty
         ? 0.0
         : result.sectionRiders.reduce(math.max);
@@ -88,8 +129,11 @@ class _AtlasMapState extends State<AtlasMap> {
         maxZoom: 17,
         interactionOptions: const InteractionOptions(
             flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
-        onTap: (_, p) =>
-            state.place(fromMap(p), _snapKm(widget.controller.camera)),
+        onTap: (_, p) {
+          final camera = widget.controller.camera;
+          state.press(fromMap(p), _snapKm(camera),
+              _sectionAt(camera.latLngToScreenOffset(p)));
+        },
       ),
       children: [
         TileLayer(
@@ -127,9 +171,9 @@ class _AtlasMapState extends State<AtlasMap> {
               ),
           ]),
         PolylineLayer(polylines: [
-          for (var i = 0; i < points.length - 1; i++)
+          for (final (i, line) in _sections().indexed)
             Polyline(
-              points: [points[i], points[i + 1]],
+              points: line,
               color: brand,
               borderColor: paper,
               borderStrokeWidth: 2,
@@ -140,11 +184,23 @@ class _AtlasMapState extends State<AtlasMap> {
             ),
         ]),
         MarkerLayer(markers: [
+          if (spot != null)
+            Marker(
+              point: toMap(spot.stop.at),
+              width: 32,
+              height: 32,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: brand, width: 4),
+                  ),
+                ),
+              ),
+            ),
           for (final (i, p) in points.indexed)
             Marker(
-              point: _drag?.$1 == i
-                  ? widget.controller.camera.screenOffsetToLatLng(_drag!.$2)
-                  : p,
+              point: p,
               width: 44,
               height: 44,
               child: Semantics(
