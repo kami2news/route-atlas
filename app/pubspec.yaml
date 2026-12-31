@@ -1,7 +1,7 @@
 name: route_atlas
 description: 路線アトラス
 publish_to: none
-version: 0.3.0
+version: 0.3.1
 environment:
   sdk: ">=3.13.0 <4.0.0"
   flutter: ">=3.47.0"
@@ -24,3 +24,10 @@ flutter:
   uses-material-design: true
   assets:
     - assets/
+  fonts:
+    - family: Noto Sans JP
+      fonts:
+        - asset: fonts/NotoSansJP-400.ttf
+          weight: 400
+        - asset: fonts/NotoSansJP-600.ttf
+          weight: 600

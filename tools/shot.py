@@ -50,6 +50,20 @@ with sync_playwright() as p:
         page.screenshot(path=f"/tmp/shot-{name}.png")
         context.close()
 
+    # 外の書体が届かなくても、字が欠けないことを確かめる
+    context = browser.new_context(viewport={"width": 1280, "height": 800})
+    asked = []
+    context.route("**/fonts.gstatic.com/**",
+                  lambda r: (asked.append(r.request.url), r.abort()))
+    page = context.new_page()
+    page.goto(BASE + "?demo=1&tab=saved")
+    page.wait_for_timeout(1000)
+    page.screenshot(path="/tmp/shot-loading.png")
+    page.wait_for_timeout(15000)
+    page.screenshot(path="/tmp/shot-offline-font.png")
+    print("console: 外に取りに行った書体", asked)
+    context.close()
+
     # 実際に操作して、編集・保存・比較・読み直しを確かめる
     context = browser.new_context(viewport={"width": 1280, "height": 900})
     page = context.new_page()

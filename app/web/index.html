@@ -5,8 +5,24 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>路線アトラス</title>
+  <style>
+    #loading {
+      position: fixed; inset: 0; display: grid; place-content: center;
+      font: 400 16px/1.5 "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+      color: #242424; background: #fff;
+    }
+    @media (prefers-color-scheme: dark) {
+      #loading { color: #fff; background: #292929; }
+    }
+  </style>
 </head>
 <body>
+  <div id="loading" role="status">路線アトラスを読み込んでいます</div>
+  <script>
+    addEventListener('flutter-first-frame', function () {
+      document.getElementById('loading').remove();
+    });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
