@@ -13,3 +13,8 @@ jobs:
       - run: dart analyze --fatal-infos
       - run: dart test
       - run: dart run tool/check.dart
+  font:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install fonttools && python3 -I tools/build_font.py --check
