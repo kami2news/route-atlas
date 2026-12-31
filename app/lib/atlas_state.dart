@@ -10,6 +10,7 @@ enum MapLayer {
   tracks('今ある鉄道', '国土数値情報の線路の形'),
   stations('今ある駅', '丸が大きいほど乗降客が多い'),
   population('人口', '2020 年の国勢調査、1 km ごと'),
+  jobs('働く人', '2021 年の経済センサス、1 km ごと'),
   reach('停留所から 1 km', '鉄道の推計で近くとみなす範囲');
 
   const MapLayer(this.label, this.description);
@@ -237,6 +238,9 @@ class AtlasState extends ChangeNotifier {
 
   void setLayer(MapLayer layer, bool on) {
     on ? layers.add(layer) : layers.remove(layer);
+    // 人口と働く人は同じ区画を塗るので、どちらか一方だけにする
+    if (on && layer == MapLayer.jobs) layers.remove(MapLayer.population);
+    if (on && layer == MapLayer.population) layers.remove(MapLayer.jobs);
     notifyListeners();
   }
 

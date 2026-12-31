@@ -42,6 +42,8 @@ void main() {
       jsonDecode(File('../../data/$name').readAsStringSync());
   final model = DemandModel.fromJson(
       grid: grid,
+      jobs: PopulationGrid.fromBytes(
+          File('../../data/jobs.bin').readAsBytesSync()),
       model: read('model.json') as Map<String, dynamic>,
       rail: read('rail.json') as Map<String, dynamic>,
       busAir: read('bus_air.json') as Map<String, dynamic>,

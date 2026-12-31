@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'demand.dart' show Airport;
 import 'geo.dart';
 import 'population.dart';
 
@@ -7,8 +8,11 @@ import 'population.dart';
 /// 説明変数の作り方は tools/calibrate.py の features_for と同じにする。
 class RailDemand {
   /// [model] は data/model.json、[rail] は data/rail.json を読み込んだもの。
-  RailDemand(Map<String, dynamic> model, Map<String, dynamic> rail)
-      : _base = (model['base'] as num).toDouble(),
+  /// [jobs] は 1 km メッシュの従業者数。
+  RailDemand(Map<String, dynamic> model, Map<String, dynamic> rail,
+      {required this.jobs, required this.airports})
+      : _airport = model['airport'] as Map<String, dynamic>,
+        _base = (model['base'] as num).toDouble(),
         _trees = (model['trees'] as List).cast<List<dynamic>>() {
     final lines = (rail['lines'] as List).cast<String>();
     for (final s in (rail['stations'] as List).cast<List<dynamic>>()) {
@@ -22,6 +26,9 @@ class RailDemand {
     ]);
   }
 
+  final PopulationGrid jobs;
+  final List<Airport> airports;
+  final Map<String, dynamic> _airport;
   final double _base;
   final List<List<dynamic>> _trees;
   final List<_Station> _stations = [];
@@ -31,7 +38,31 @@ class RailDemand {
   /// [exclude] は周りの駅から除く路線名（実在の路線で確かめるときに使う）。
   List<double> estimate(PopulationGrid grid, List<LatLon> stops,
       {String? exclude}) {
-    return [for (final row in _features(grid, stops, exclude)) _predict(row)];
+    final daily = [
+      for (final row in _features(grid, stops, exclude)) _predict(row)
+    ];
+    _addAirports(daily, stops, exclude);
+    return daily;
+  }
+
+  /// 大きな空港のいちばん近くの駅に、空港の旅客の一定割合を足す。
+  /// 空港に来ている鉄道が他にもあれば、その数で等分する。
+  void _addAirports(List<double> daily, List<LatLon> stops, String? exclude) {
+    final reach = (_airport['km'] as num).toDouble();
+    for (final a in airports) {
+      if (a.yearly < (_airport['min'] as num)) continue;
+      var best = 0;
+      for (var i = 1; i < stops.length; i++) {
+        if (a.at.kmTo(stops[i]) < a.at.kmTo(stops[best])) best = i;
+      }
+      if (a.at.kmTo(stops[best]) > reach) continue;
+      final lines = {
+        for (final (cell, _) in _index.within(a.at, reach))
+          _stations[cell.population.toInt()].line,
+      }..removeWhere((l) => l == exclude || l.contains('新幹線'));
+      daily[best] += (_airport['share'] as num) *
+          a.yearly / 365 / (lines.length + 1);
+    }
   }
 
   /// [p] から 0.8 km 以内に駅がある路線の名前。
@@ -58,8 +89,9 @@ class RailDemand {
     return math.exp(total);
   }
 
-  List<List<double>> _features(
-      PopulationGrid grid, List<LatLon> stops, String? exclude) {
+  /// 区画をいちばん近い駅に割り当て、1 km 以内の合計と、遠いほど軽くした合計を出す。
+  static (List<double>, List<double>) _catchment(
+      PopulationGrid grid, List<LatLon> stops) {
     final n = stops.length;
     final best = <Cell, (int, double)>{};
     for (var i = 0; i < n; i++) {
@@ -73,6 +105,14 @@ class RailDemand {
       wide[v.$1] += cell.population * math.exp(-v.$2);
       if (v.$2 <= 1) near[v.$1] += cell.population;
     });
+    return (near, wide);
+  }
+
+  List<List<double>> _features(
+      PopulationGrid grid, List<LatLon> stops, String? exclude) {
+    final n = stops.length;
+    final (near, wide) = _catchment(grid, stops);
+    final (jobNear, jobWide) = _catchment(jobs, stops);
 
     double log1p(double v) => math.log(1 + v);
     final rows = <List<double>>[];
@@ -119,6 +159,13 @@ class RailDemand {
     for (var i = 0; i < n; i++) {
       rows[i].addAll([
         maxInter, sumInter, math.log(length + 0.1), n.toDouble(), i / (n - 1),
+        log1p(jobNear[i]), log1p(jobWide[i]),
+        log1p(jobs.within(stops[i], 2).fold(0.0,
+            (a, v) => a + v.$1.population * math.exp(-math.pow(v.$2 / 0.5, 2)))),
+        log1p(jobs.within(stops[i], 15).fold(
+            0.0, (a, v) => a + v.$1.population * math.exp(-v.$2 / 5))),
+        log1p(jobWide.fold(0.0, (a, v) => a + v)),
+        log1p(jobWide.fold(0.0, math.max)),
       ]);
     }
     return rows;

@@ -17,6 +17,28 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SIZE = 0.05
+AIRPORT_KM = 1.5  # この距離までの駅を空港の駅とみなす
+AIRPORT_MIN = 3_000_000  # 年間の旅客数がこれより少ない空港は数えない
+
+# 2000 年より後に新しい路線として開業したもの（乗降客数のある駅が 3 つ以上）
+NEW_LINES = [
+    (2001, "埼玉高速鉄道", "埼玉高速鉄道線"),
+    (2003, "沖縄都市モノレール", "沖縄都市モノレール線"),
+    (2004, "横浜高速鉄道", "みなとみらい21線"),
+    (2004, "名古屋臨海高速鉄道", "西名古屋港線"),
+    (2005, "福岡市", "3号線(七隈線)"),
+    (2005, "愛知高速交通", "東部丘陵線"),
+    (2005, "首都圏新都市鉄道", "常磐新線"),
+    (2006, "大阪市高速電気軌道", "8号線(今里筋線)"),
+    (2007, "仙台空港鉄道", "仙台空港線"),
+    (2008, "西日本旅客鉄道", "おおさか東線"),
+    (2008, "東京都", "日暮里・舎人ライナー"),
+    (2008, "横浜市", "4号線"),
+    (2008, "東京地下鉄", "13号線副都心線"),
+    (2008, "京阪電気鉄道", "中之島線"),
+    (2015, "仙台市", "東西線"),
+    (2023, "宇都宮ライトレール", "宇都宮芳賀ライトレール線"),
+]
 
 
 def km(a, b):
@@ -48,9 +70,13 @@ def mesh_center(code):
             d[2] * 10 + d[3] + 100 + d[5] / 8 + d[7] / 80 + 1 / 160)
 
 
+def mesh(name):
+    raw = (ROOT / "data" / name).read_bytes()
+    return Buckets((mesh_center(c), n) for c, n in struct.iter_unpack("<II", raw))
+
+
 def load(src):
-    raw = (ROOT / "data" / "population.bin").read_bytes()
-    cells = [(mesh_center(c), n) for c, n in struct.iter_unpack("<II", raw)]
+    cells = mesh("population.bin"), mesh("jobs.bin")
     with zipfile.ZipFile(src / "ksj" / "S12-25_GML.zip") as z:
         name = next(n for n in z.namelist()
                     if "UTF-8" in n and n.endswith(".geojson"))
@@ -71,8 +97,8 @@ def load(src):
     return cells, lines, combined
 
 
-def features_for(stops, own_line, cells, stations):
-    """路線の停車位置の並びから、駅ごとの説明変数を作る。"""
+def catchment(stops, cells):
+    """区画をいちばん近い駅に割り当て、1 km 以内の合計と、遠いほど軽くした合計を出す。"""
     near = [0.0] * len(stops)
     wide = [0.0] * len(stops)
     best = {}
@@ -84,6 +110,14 @@ def features_for(stops, own_line, cells, stations):
         wide[i] += n * math.exp(-d / 1.0)
         if d <= 1.0:
             near[i] += n
+    return near, wide
+
+
+def features_for(stops, own_line, cells, stations):
+    """路線の停車位置の並びから、駅ごとの説明変数を作る。"""
+    cells, jobs = cells
+    near, wide = catchment(stops, cells)
+    job_near, job_wide = catchment(stops, jobs)
     rows = []
     for i, p in enumerate(stops):
         ring = [0.0, 0.0, 0.0]
@@ -111,13 +145,21 @@ def features_for(stops, own_line, cells, stations):
     for i, r in enumerate(rows):
         r += [max(inter), sum(math.expm1(v) for v in inter) ** 0.25,
               math.log(length + 0.1), float(len(stops)), i / (len(stops) - 1)]
+        # 働く場所
+        r += [math.log1p(v) for v in (
+            job_near[i], job_wide[i],
+            sum(n * math.exp(-(d / 0.5) ** 2)
+                for _, n, d in jobs.within(stops[i], 2)),
+            sum(n * math.exp(-d / 5) for _, n, d in jobs.within(stops[i], 15)),
+            sum(job_wide), max(job_wide))]
     return rows
 
 
 NAMES = ["人口1km", "利用圏人口", "都市の大きさ", "乗換駅の利用者", "0.4-1.5kmの駅",
          "1.5-5kmの駅", "乗換の有無", "終端", "駅間距離", "周辺の駅3km",
          "周辺の駅10km", "路線内最大の乗換", "路線の乗換の合計", "路線長", "駅数",
-         "路線内の位置"]
+         "路線内の位置", "従業者1km", "利用圏の従業者", "駅前の従業者",
+         "都市の従業者", "路線の従業者の合計", "路線内最大の従業者"]
 
 
 def chain(points):
@@ -134,23 +176,71 @@ def chain(points):
 
 def dataset(src):
     cells, lines, combined = load(src)
-    cell_b = Buckets(cells)
     st_b = Buckets((pos, (line, daily)) for line, m in lines.items()
                    for pos, daily, _ in m.values() if daily)
-    x, y, group = [], [], []
+    x, y, group, where = [], [], [], []
     for line, m in sorted(lines.items()):
         if "新幹線" in line[1] or len(m) < 3:
             continue
         items = list(m.values())
         order = chain([it[0] for it in items])
-        rows = features_for([items[i][0] for i in order], line, cell_b, st_b)
+        rows = features_for([items[i][0] for i in order], line, cells, st_b)
         for row, i in zip(rows, order):
             _, daily, gid = items[i]
             if daily > 0 and (gid, line[0]) not in combined:
                 x.append(row)
                 y.append(math.log(daily))
                 group.append(line)
-    return np.array(x), np.array(y), group
+                where.append(items[i][0])
+    return np.array(x), np.array(y), group, where
+
+
+def folds(group):
+    return np.array([zlib.crc32("".join(g).encode()) % 5 for g in group])
+
+
+def line_shift(pred, y, group, use):
+    """路線の合計の偏り（実績 ÷ 推計の中央値、対数）。"""
+    pick = np.where(use)[0]
+    ratio = by_line(pred[pick], y[pick], [group[i] for i in pick])
+    return float(np.median(np.log(list(ratio.values()))))
+
+
+def airport_links(lines):
+    """(路線, 駅の位置) → (空港名, 空港の 1 日の旅客数 ÷ 空港に来る路線の数)。"""
+    airports = json.loads((ROOT / "data" / "airports.json").read_text("utf-8"))
+    out = {}
+    for a in airports:
+        if (a.get("yearly") or 0) < AIRPORT_MIN:
+            continue
+        near = {}
+        for line, m in lines.items():
+            d, pos = min(((km((a["lat"], a["lon"]), s[0]), s[0])
+                          for s in m.values() if s[1]), default=(99, None))
+            if d <= AIRPORT_KM and "新幹線" not in line[1]:
+                near[line] = pos
+        for line, pos in near.items():
+            out[line, pos] = (a["name"], a["yearly"] / 365 / len(near))
+    return out
+
+
+def with_airports(pred, y, group, where, lines):
+    """空港の駅に、空港の旅客の一定割合を足す。検証用の値は、その空港を外して割合を決める。"""
+    links = airport_links(lines)
+    at = {i: links[g, p] for i, (g, p) in enumerate(zip(group, where))
+          if (g, p) in links}
+    use, daily = collections.defaultdict(float), collections.defaultdict(float)
+    for i, (name, n) in at.items():
+        use[name] += math.exp(y[i]) - math.exp(pred[i])
+        daily[name] += n
+    share = {k: use[k] / daily[k] for k in use}
+    print("空港の旅客のうち鉄道の駅を使う割合:",
+          {k: round(v, 2) for k, v in share.items()})
+    out = pred.copy()
+    for i, (name, n) in at.items():
+        rest = [v for k, v in share.items() if k != name]
+        out[i] = math.log(math.exp(pred[i]) + float(np.median(rest)) * n)
+    return out, round(float(np.median(list(share.values()))), 3)
 
 
 def report(label, pred, y, group):
@@ -236,23 +326,39 @@ def write(name, value):
 
 
 def main(src):
-    x, y, group = dataset(src)
-    fold = np.array([zlib.crc32("".join(g).encode()) % 5 for g in group])
+    x, y, group, where = dataset(src)
+    lines = load(src)[1]
+    fold = folds(group)
     pred = np.zeros_like(y)
     for k in range(5):
         pred[fold == k] = fit(x[fold != k], y[fold != k]).predict(x[fold == k])
+    raw = pred.copy()
+    for k in range(5):
+        pred[fold == k] += line_shift(raw, y, group, fold != k)
+    shift = line_shift(raw, y, group, fold >= 0)
+    pred, airport_share = with_airports(pred, y, group, where, lines)
     cv = report("未学習の路線での誤差:", pred, y, group)
     ratio = by_line(pred, y, group)
     cv["line_actual_over_estimate"] = {
         str(q): round(float(np.percentile(list(ratio.values()), q)), 3)
         for q in (10, 25, 50, 75, 90)}
-    cv["parallel"] = parallel_check(ratio, load(src)[1])
+    cv["parallel"] = parallel_check(ratio, lines)
     print("路線の合計の 実績÷推計:", cv["line_actual_over_estimate"])
-    green = [i for i, g in enumerate(group) if g[0] == "横浜市" and "4号" in g[1]]
-    print("グリーンライン(未学習):", round(float(np.exp(pred[green]).sum())),
-          "実績", round(float(np.exp(y[green]).sum())), "駅数", len(green))
+    cv["new_lines"] = []
+    for year, *line in NEW_LINES:
+        pick = [i for i, g in enumerate(group) if g == tuple(line)]
+        cv["new_lines"].append([
+            year, *line, len(pick), round(float(np.exp(y[pick]).sum())),
+            round(float(np.exp(pred[pick]).sum()))])
+        print(*cv["new_lines"][-1], round(1 / ratio[tuple(line)], 2))
+    gap = np.abs(np.log([n[5] / n[4] for n in cv["new_lines"]]))
+    print("新しい路線: 誤差の中央値", round(float(np.exp(np.median(gap))), 2),
+          "2 倍以内", int((gap < math.log(2)).sum()), "/", len(gap))
     model = export(fit(x, y))
-    write("model.json", {**model, "names": NAMES, "validation": cv})
+    model["base"] += shift
+    write("model.json", {**model, "airport": {
+        "share": airport_share, "km": AIRPORT_KM, "min": AIRPORT_MIN},
+                         "names": NAMES, "validation": cv})
 
     # アプリが使う駅の一覧と、移植した計算を突き合わせる見本
     cells, lines, _ = load(src)
@@ -262,17 +368,21 @@ def main(src):
         "stations": [[round(pos[0], 6), round(pos[1], 6), daily, i]
                      for i, k in enumerate(keys)
                      for pos, daily, _ in lines[k].values() if daily]})
-    cell_b = Buckets(cells)
     st_b = Buckets(((round(pos[0], 6), round(pos[1], 6)), (k, daily))
                    for k in keys for pos, daily, _ in lines[k].values() if daily)
-    line = next(k for k in keys if k[0] == "横浜市" and "4号" in k[1])
-    items = list(lines[line].values())
-    stops = [items[i][0] for i in chain([it[0] for it in items])]
-    write("parity.json", {
-        "stops": stops,
-        "exclude": " ".join(line),
-        "daily": [math.exp(predict(model, r))
-                  for r in features_for(stops, line, cell_b, st_b)]})
+    links = airport_links(lines)
+    parity = []
+    for line in (("横浜市", "4号線"), ("名古屋鉄道", "空港線")):
+        items = list(lines[line].values())
+        stops = [items[i][0] for i in chain([it[0] for it in items])]
+        parity.append({
+            "stops": stops,
+            "exclude": " ".join(line),
+            "daily": [math.exp(predict(model, r))
+                      + airport_share * links.get((line, p), ("", 0))[1]
+                      for p, r in zip(stops, features_for(
+                          stops, line, cells, st_b))]})
+    write("parity.json", parity)
 
 
 if __name__ == "__main__":

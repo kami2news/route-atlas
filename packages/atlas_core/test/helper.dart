@@ -11,6 +11,8 @@ DemandModel load({PopulationGrid? grid}) => DemandModel.fromJson(
       grid: grid ??
           PopulationGrid.fromBytes(
               File('../../data/population.bin').readAsBytesSync()),
+      jobs: PopulationGrid.fromBytes(
+          File('../../data/jobs.bin').readAsBytesSync()),
       model: read('model.json') as Map<String, dynamic>,
       rail: read('rail.json') as Map<String, dynamic>,
       busAir: read('bus_air.json') as Map<String, dynamic>,

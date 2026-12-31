@@ -8,7 +8,8 @@ LatLon point(dynamic p) =>
 
 void main() {
   final model = load();
-  final parity = read('parity.json');
+  final parities = (read('parity.json') as List).cast<Map<String, dynamic>>();
+  final parity = parities.first;
   final stops = [
     for (final (i, p) in (parity['stops'] as List).indexed) Stop('$i', point(p))
   ];
@@ -22,12 +23,16 @@ void main() {
       speedKmh: 35);
 
   test('鉄道は Python で学習したモデルと同じ値になる', () {
-    final got = model.rail.estimate(model.grid, [for (final s in stops) s.at],
-        exclude: parity['exclude'] as String);
-    final want = (parity['daily'] as List).cast<num>();
-    expect(got.length, want.length);
-    for (var i = 0; i < got.length; i++) {
-      expect(got[i], closeTo(want[i], want[i] * 0.001), reason: '駅 $i');
+    for (final p in parities) {
+      final got = model.rail.estimate(
+          model.grid, [for (final s in p['stops'] as List) point(s)],
+          exclude: p['exclude'] as String);
+      final want = (p['daily'] as List).cast<num>();
+      expect(got.length, want.length);
+      for (var i = 0; i < got.length; i++) {
+        expect(got[i], closeTo(want[i], want[i] * 0.001),
+            reason: '${p['exclude']} 駅 $i');
+      }
     }
   });
 
@@ -48,6 +53,23 @@ void main() {
       ];
       expect(model.airPassengers(ends[0], ends[1]),
           closeTo(want, want * 0.01));
+    }
+  });
+
+  test('大きな空港の駅は、空港の旅客のぶん多くなる', () {
+    // 名鉄空港線。いちばん端の中部国際空港駅がほかの駅より多い
+    final p = parities[1];
+    final got = model.rail.estimate(
+        model.grid, [for (final s in p['stops'] as List) point(s)],
+        exclude: p['exclude'] as String);
+    expect(got.reduce((a, b) => a > b ? a : b), greaterThan(10000));
+  });
+
+  test('新しく開業した路線の答え合わせが読める', () {
+    expect(model.newLines.length, 16);
+    for (final l in model.newLines) {
+      expect(l.actual, greaterThan(0), reason: l.name);
+      expect(l.estimate, greaterThan(0), reason: l.name);
     }
   });
 

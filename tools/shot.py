@@ -162,7 +162,24 @@ with sync_playwright() as p:
     shot("restored")
     do("地図に重ねるもの", lambda: press("button", "地図に重ねるもの"))
     shot("layers")
+    do("働く人を重ねる", lambda: center(page.get_by_role("switch", name="働く人")))
     do("閉じる", lambda: press("button", "閉じる"))
+    shot("jobs")
+
+    def new_lines():
+        press("tab", "結果")
+        found = page.get_by_role("button", name="新しく開業した")
+        for _ in range(15):
+            box = found.first.bounding_box(timeout=2000) if found.count() else None
+            if box and box["y"] < 800:
+                break
+            page.mouse.move(1100, 600)
+            page.mouse.wheel(0, 400)
+            page.wait_for_timeout(300)
+        center(found.first)
+        page.mouse.wheel(0, 500)
+    do("新しい路線での答え合わせを開く", new_lines)
+    shot("new-lines")
     do("条件", lambda: press("tab", "条件"))
     do("バスにする", lambda: center(page.get_by_role("radio", name="バス")))
     shot("bus")

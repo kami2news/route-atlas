@@ -27,6 +27,7 @@ enum Structure {
 ///
 /// 「ふつうの運行」（便数・速さ・運賃）は、推計のもとになった実績の路線が
 /// 平均でこのくらいだろうという仮定で、実測ではない。
+/// 運賃・便数・速さの効き方は、日本で調べられた弾力性に合わせた（docs/design.md）。
 class Assumptions {
   const Assumptions({
     required this.detour,
@@ -44,18 +45,18 @@ class Assumptions {
   final double refSpeed; // ふつうの平均の速さ（km/h）
   final double maxWaitMinutes; // 本数が少ないときの待ち時間の上限
   final double peakShare; // 1 日のうちピーク 1 時間の割合
-  final double valueOfTimeYenPerMin;
+  final double valueOfTimeYenPerMin; // 何円の差を 1 分の差と同じに扱うか
   final double logitScaleMinutes;
   final double turnaroundMinutes;
 
   static const rail = Assumptions(
     detour: 1.13, refTrips: 100, refSpeed: 35, maxWaitMinutes: 30,
-    peakShare: 0.15, valueOfTimeYenPerMin: 40, logitScaleMinutes: 10,
+    peakShare: 0.15, valueOfTimeYenPerMin: 28, logitScaleMinutes: 10,
     turnaroundMinutes: 8,
   );
   static const bus = Assumptions(
     detour: 1.25, refTrips: 50, refSpeed: 12, maxWaitMinutes: 30,
-    peakShare: 0.12, valueOfTimeYenPerMin: 40, logitScaleMinutes: 10,
+    peakShare: 0.12, valueOfTimeYenPerMin: 23, logitScaleMinutes: 10,
     turnaroundMinutes: 8,
   );
   static const air = Assumptions(

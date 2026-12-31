@@ -69,7 +69,13 @@ class AtlasData {
   static Future<AtlasData> load() async {
     Future<dynamic> json(String name) async =>
         jsonDecode(await rootBundle.loadString('assets/$name'));
-    final population = await rootBundle.load('assets/population.bin');
+    Future<PopulationGrid> mesh(String name) async {
+      final b = await rootBundle.load('assets/$name');
+      return PopulationGrid.fromBytes(
+          b.buffer.asUint8List(b.offsetInBytes, b.lengthInBytes));
+    }
+    final (people, jobs) =
+        await (mesh('population.bin'), mesh('jobs.bin')).wait;
     final parts = await Future.wait([
       json('model.json'), json('rail.json'), json('bus_air.json'),
       json('airports.json'), json('stations.json'), json('lines.json'),
@@ -77,8 +83,8 @@ class AtlasData {
     ]);
     return AtlasData._(
       DemandModel.fromJson(
-        grid: PopulationGrid.fromBytes(population.buffer.asUint8List(
-            population.offsetInBytes, population.lengthInBytes)),
+        grid: people,
+        jobs: jobs,
         model: parts[0] as Map<String, dynamic>,
         rail: parts[1] as Map<String, dynamic>,
         busAir: parts[2] as Map<String, dynamic>,

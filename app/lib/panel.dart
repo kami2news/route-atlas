@@ -382,11 +382,20 @@ class _ResultTab extends StatelessWidget {
             '真ん中の路線で ${trust.medianFactor.toStringAsFixed(1)} 倍です。'
             '外れる幅の目安には、8 割の路線が収まりました。'
             '${switch (s.mode) {
-          Mode.rail => '1 日 30 万人を超える大きな路線は、少なめに出ます。',
+          Mode.rail => '新しい路線は、開業したあとの実績より多めに出やすい傾向があります。',
           Mode.bus => '東京・横浜・神戸の系統だけで確かめています。',
           Mode.air => '客の多い 37 路線だけで確かめています。',
         }}',
       ),
+      if (rail) ...[
+        const SizedBox(height: Km1Space.md),
+        Km1Accordion(children: [
+          Km1AccordionItem(
+            title: '新しく開業した ${state.data.model.newLines.length} 路線で試した結果',
+            child: _NewLines(state.data.model.newLines),
+          ),
+        ]),
+      ],
     ]);
   }
 
@@ -406,6 +415,25 @@ class _ResultTab extends StatelessWidget {
               'この路線は式を作るときにも使っています'),
     ];
   }
+}
+
+/// 2001 年からあとに開業した路線を、その路線を知らない状態で推計した結果。
+class _NewLines extends StatelessWidget {
+  const _NewLines(this.lines);
+  final List<NewLine> lines;
+
+  @override
+  Widget build(BuildContext context) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(
+            'その路線を式に入れずに推計し、2024 年度の乗降客数と比べました。'
+            '1.0 倍がぴったりです。',
+            style: Km1Text.body1.copyWith(color: context.km1.inkSecondary)),
+        for (final l in lines)
+          _Fact(l.name, '${(l.estimate / l.actual).toStringAsFixed(1)}$nbsp倍',
+              note: '${l.year} 年開業。推計 ${comma(l.estimate)}、'
+                  '実績 ${comma(l.actual)}$nbsp人/日'),
+      ]);
 }
 
 class _ServiceTab extends StatelessWidget {
@@ -449,7 +477,7 @@ class _ServiceTab extends StatelessWidget {
       if (s.stops.length > 1) ...[
         FareChart(points: _fareCurve(), fare: s.fare),
         const SizedBox(height: Km1Space.sm),
-        Text('運賃と 1 日の収入。客の増減は仮定で、実績では確かめていません。',
+        Text('運賃と 1 日の収入。客の増減は、日本の鉄道とバスで調べられた値に合わせた目安です。',
             style:
                 Km1Text.caption1.copyWith(color: context.km1.inkSecondary)),
         _gap,
@@ -774,7 +802,7 @@ class _Sources extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-        '出典：総務省統計局「令和2年国勢調査」、国土交通省「国土数値情報（駅別乗降客数・鉄道・空港）」'
+        '出典：総務省統計局「令和2年国勢調査」「令和3年経済センサス‐活動調査」、国土交通省「国土数値情報（駅別乗降客数・鉄道・空港）」'
         '「空港管理状況調書」「航空輸送統計」「鉄道統計年報」「一般乗合バス事業の収支状況」、'
         '東京都・横浜市・神戸市の交通局の系統別の実績。いずれも加工して作成。',
         style: Km1Text.caption1.copyWith(color: context.km1.inkSecondary),

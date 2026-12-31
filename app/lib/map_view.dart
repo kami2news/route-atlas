@@ -142,7 +142,9 @@ class _AtlasMapState extends State<AtlasMap> {
           userAgentPackageName: 'route_atlas',
         ),
         if (state.layers.contains(MapLayer.population))
-          _PopulationLayer(state.data.model.grid),
+          _MeshLayer(state.data.model.grid, const Color(0xFF038387), 20000),
+        if (state.layers.contains(MapLayer.jobs))
+          _MeshLayer(state.data.model.rail.jobs, const Color(0xFF8E562E), 60000),
         if (state.layers.contains(MapLayer.tracks) && s.mode != Mode.air)
           PolylineLayer(polylines: _trackLines(const Color(0xFF5C6470))),
         if (state.layers.contains(MapLayer.stations) && s.mode != Mode.air)
@@ -341,9 +343,11 @@ class _StationPainter extends CustomPainter {
 }
 
 /// 1 km ごとの人口。濃いほど多い。
-class _PopulationLayer extends StatelessWidget {
-  const _PopulationLayer(this.grid);
+class _MeshLayer extends StatelessWidget {
+  const _MeshLayer(this.grid, this.color, this.full);
   final PopulationGrid grid;
+  final Color color;
+  final double full; // 1 km2 にこの人数でいちばん濃くする
 
   static const minZoom = 9.0;
 
@@ -353,14 +357,16 @@ class _PopulationLayer extends StatelessWidget {
     if (camera.zoom < minZoom) return const SizedBox.shrink();
     return MobileLayerTransformer(
       child: CustomPaint(
-          size: camera.size, painter: _PopulationPainter(grid, camera)),
+          size: camera.size, painter: _MeshPainter(grid, color, full, camera)),
     );
   }
 }
 
-class _PopulationPainter extends CustomPainter {
-  const _PopulationPainter(this.grid, this.camera);
+class _MeshPainter extends CustomPainter {
+  const _MeshPainter(this.grid, this.color, this.full, this.camera);
   final PopulationGrid grid;
+  final Color color;
+  final double full;
   final MapCamera camera;
 
   @override
@@ -375,13 +381,13 @@ class _PopulationPainter extends CustomPainter {
           ll.LatLng(p.lat + 1 / 240, p.lon - 1 / 160));
       final z = camera.latLngToScreenOffset(
           ll.LatLng(p.lat - 1 / 240, p.lon + 1 / 160));
-      // 1 km2 に 2 万人でいちばん濃くする
-      final share = math.sqrt(math.min(1.0, cell.population / 20000));
-      paint.color = Color.fromRGBO(3, 131, 135, 0.08 + 0.6 * share);
+      final share = math.sqrt(math.min(1.0, cell.population / full));
+      paint.color = color.withValues(alpha: 0.08 + 0.6 * share);
       canvas.drawRect(Rect.fromPoints(a, z), paint);
     }
   }
 
   @override
-  bool shouldRepaint(_PopulationPainter old) => old.camera != camera;
+  bool shouldRepaint(_MeshPainter old) =>
+      old.camera != camera || old.grid != grid;
 }

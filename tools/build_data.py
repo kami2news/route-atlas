@@ -2,6 +2,7 @@
 
 <ダウンロード先> の中身
   mesh/*.zip          e-Stat 国勢調査2020 1kmメッシュ (T001140)
+  jobs/*.zip          e-Stat 令和3年経済センサス‐活動調査 1kmメッシュ (T001146)
   ksj/S12-25_GML.zip  国土数値情報 駅別乗降客数
   ksj/C28-21_GML.zip  国土数値情報 空港
   air/r07.xlsx        令和7年 空港管理状況調書
@@ -20,20 +21,21 @@ import openpyxl
 CENSUS_TOTAL = 126_146_099  # 2020年国勢調査の総人口
 
 
-def population(src, out):
+def mesh_sum(folder, column, out):
+    """1 km メッシュの統計の 1 列を、メッシュ番号と値の組にして書き出す。"""
     cells = {}
-    for path in sorted((src / "mesh").glob("*.zip")):
+    for path in sorted(folder.glob("*.zip")):
         with zipfile.ZipFile(path) as z:
             text = z.read(z.namelist()[0]).decode("cp932")
         rows = csv.reader(io.StringIO(text))
         header = next(rows)
-        key, pop = header.index("KEY_CODE"), header.index("T001140001")
+        key, pop = header.index("KEY_CODE"), header.index(column)
         next(rows)  # 日本語の見出し
         for row in rows:
             if row[pop].isdigit() and int(row[pop]) > 0:
                 code = int(row[key])
                 cells[code] = cells.get(code, 0) + int(row[pop])
-    with open(out / "population.bin", "wb") as f:
+    with open(out, "wb") as f:
         for code, n in sorted(cells.items()):
             f.write(struct.pack("<II", code, n))
     return len(cells), sum(cells.values())
@@ -132,8 +134,10 @@ if __name__ == "__main__":
     src = pathlib.Path(sys.argv[1])
     out = pathlib.Path(__file__).resolve().parent.parent / "data"
     out.mkdir(exist_ok=True)
-    cells, total = population(src, out)
+    cells, total = mesh_sum(src / "mesh", "T001140001", out / "population.bin")
     print(f"人口: {cells} 区画, {total:,} 人 (国勢調査との差 {total - CENSUS_TOTAL:+,})")
+    cells, total = mesh_sum(src / "jobs", "T001146022", out / "jobs.bin")
+    print(f"従業者: {cells} 区画, {total:,} 人 (公表は国・地方公共団体を含めて 6,243 万人)")
     st = stations(src, out)
     print(f"駅: {len(st)}, 乗降客数あり {sum(1 for s in st if s['daily'])}")
     print([(s["name"], s["daily"]) for s in sorted(st, key=lambda s: -(s["daily"] or 0))[:6]])

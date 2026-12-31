@@ -41,6 +41,29 @@ void main() {
     expect(many.operatingCostYen, greaterThan(few.operatingCostYen));
   });
 
+  test('運賃・便数・速さの効き方が、調べられた弾力性の範囲に入る', () {
+    // 運賃や便数を 1 % 変えたときに、人数が何 % 変わるか
+    Service service(Mode m, {double fare = 1, double trips = 1, double fast = 1}) {
+      final a = Assumptions.of(m);
+      return Service(
+          mode: m,
+          stops: const [],
+          tripsPerDay: (a.refTrips * trips).round(),
+          seats: 100,
+          fareYen: Assumptions.refFare(m, 8) * fare,
+          speedKmh: a.refSpeed * fast);
+    }
+
+    double change(Mode m, Service s) =>
+        serviceFactor(s, 8, Assumptions.of(m).refTrips) - 1;
+    double fare(Mode m) => change(m, service(m, fare: 1.01)) / 0.01;
+    double trips(Mode m) => change(m, service(m, trips: 1.1)) / 0.1;
+    expect(fare(Mode.rail), inInclusiveRange(-0.6, -0.3));
+    expect(fare(Mode.bus), inInclusiveRange(-0.6, -0.35));
+    expect(trips(Mode.rail), inInclusiveRange(0.15, 0.6));
+    expect(trips(Mode.bus), inInclusiveRange(0.3, 0.7));
+  });
+
   test('距離の計算（東京駅から新大阪駅は約 400 km）', () {
     final km = const LatLon(35.6812, 139.7671)
         .kmTo(const LatLon(34.7335, 135.5002));

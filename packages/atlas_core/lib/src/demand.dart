@@ -6,10 +6,19 @@ import 'population.dart';
 import 'rail_demand.dart';
 
 class Airport {
-  const Airport(this.name, this.at, this.domestic);
+  const Airport(this.name, this.at, this.domestic, this.yearly);
   final String name;
   final LatLon at;
   final double domestic; // 国内線の年間の乗降客数（2025 年）
+  final double yearly; // 国際線も含む
+}
+
+/// 新しく開業した路線で、その路線を学習から外して推計した結果。
+class NewLine {
+  const NewLine(this.year, this.name, this.actual, this.estimate);
+  final int year; // 開業年
+  final String name;
+  final double actual, estimate; // 乗降客数のある駅の合計（人 / 日）
 }
 
 /// 検証で分かった推計の確かさ。学習に使っていない路線での値。
@@ -31,6 +40,12 @@ class DemandModel {
     required Map<String, dynamic> busAir,
   })  : _bus = _coef(busAir['bus']),
         _air = _coef(busAir['air']),
+        newLines = [
+          for (final v in (railModel['validation']['new_lines'] as List)
+              .cast<List<dynamic>>())
+            NewLine(v[0] as int, '${v[1]} ${v[2]}', (v[4] as num).toDouble(),
+                (v[5] as num).toDouble())
+        ],
         reliability = {
           Mode.rail: _reliability(
               railModel['validation'], 'lines', 'line_median_factor',
@@ -44,31 +59,37 @@ class DemandModel {
   /// data/ の JSON を読み込んだ値から作る。
   factory DemandModel.fromJson({
     required PopulationGrid grid,
+    required PopulationGrid jobs,
     required Map<String, dynamic> model,
     required Map<String, dynamic> rail,
     required Map<String, dynamic> busAir,
     required List<dynamic> airports,
-  }) =>
-      DemandModel(
-        grid: grid,
-        rail: RailDemand(model, rail),
-        railModel: model,
-        busAir: busAir,
-        airports: [
-          for (final a in airports.cast<Map<String, dynamic>>())
-            if (((a['domestic'] as num?) ?? 0) > 0)
-              Airport(
-                  a['name'] as String,
-                  LatLon((a['lat'] as num).toDouble(),
-                      (a['lon'] as num).toDouble()),
-                  (a['domestic'] as num).toDouble()),
-        ],
-      );
+  }) {
+    final all = [
+      for (final a in airports.cast<Map<String, dynamic>>())
+        Airport(
+            a['name'] as String,
+            LatLon((a['lat'] as num).toDouble(), (a['lon'] as num).toDouble()),
+            ((a['domestic'] as num?) ?? 0).toDouble(),
+            ((a['yearly'] as num?) ?? 0).toDouble()),
+    ];
+    return DemandModel(
+      grid: grid,
+      rail: RailDemand(model, rail, jobs: jobs, airports: all),
+      railModel: model,
+      busAir: busAir,
+      airports: [
+        for (final a in all)
+          if (a.domestic > 0) a
+      ],
+    );
+  }
 
   final PopulationGrid grid;
   final RailDemand rail;
   final List<Airport> airports;
   final Map<Mode, Reliability> reliability;
+  final List<NewLine> newLines;
   final List<double> _bus, _air;
 
   static List<double> _coef(dynamic part) =>

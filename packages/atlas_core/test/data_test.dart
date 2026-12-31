@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:atlas_core/atlas_core.dart';
 import 'package:test/test.dart';
@@ -30,6 +31,16 @@ void main() {
       final sum = grid.within(p, 3).fold(0.0, (x, c) => x + c.$1.population);
       expect(sum, greaterThan(50000));
     }
+  });
+
+  test('従業者数は全国の合計が公表値と合う', () {
+    final bytes = File('../../data/jobs.bin').readAsBytesSync();
+    final data = bytes.buffer.asByteData(bytes.offsetInBytes);
+    var sum = 0;
+    for (var i = 4; i < bytes.length; i += 8) {
+      sum += data.getUint32(i, Endian.little);
+    }
+    expect(sum, 62427908);
   });
 
   test('駅データは全国分ある', () {

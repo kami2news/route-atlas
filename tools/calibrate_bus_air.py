@@ -9,7 +9,6 @@ import json
 import math
 import pathlib
 import re
-import struct
 
 import numpy as np
 from scipy.optimize import minimize
@@ -70,9 +69,7 @@ def corridor(points, cells):
 
 def bus():
     stations = read("stations.json")
-    raw = (DATA / "population.bin").read_bytes()
-    cells = cal.Buckets((cal.mesh_center(c), n)
-                        for c, n in struct.iter_unpack("<II", raw))
+    cells = cal.mesh("population.bin")
 
     def find(name, city):
         name = re.sub(r"駅.*$|前$", "", name).replace("ケ", "ヶ")
