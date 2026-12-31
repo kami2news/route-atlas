@@ -178,7 +178,7 @@ with sync_playwright() as p:
 
     def search_add():
         press("button", "駅を探す")
-        page.get_by_role("textbox").first.fill("新綱島")
+        page.get_by_role("textbox").last.fill("新綱島")
         page.wait_for_timeout(1500)
         center(page.get_by_role("button", name="新綱島 を終点の次に足す"))
         page.wait_for_timeout(1500)

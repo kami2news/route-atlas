@@ -51,7 +51,12 @@ Future<void> showStop(BuildContext context, AtlasState state, int index) =>
     );
 
 class _SearchField extends StatelessWidget {
-  const _SearchField({required this.label, required this.hint, required this.onChanged});
+  const _SearchField(
+      {required this.label,
+      required this.hint,
+      required this.onChanged,
+      this.autofocus = false});
+  final bool autofocus;
   final String label, hint;
   final ValueChanged<String> onChanged;
 
@@ -61,7 +66,7 @@ class _SearchField extends StatelessWidget {
         child: Km1Field(
           label: label,
           hint: hint,
-          child: TextField(onChanged: onChanged),
+          child: TextField(autofocus: autofocus, onChanged: onChanged),
         ),
       );
 }
@@ -168,6 +173,7 @@ class _StationSearchState extends State<_StationSearch> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _SearchField(
         label: '駅名',
+        autofocus: true,
         hint: widget.canAdd ? '押すとその場所へ移動し、＋で路線に足します' : '例：新大阪',
         onChanged: (v) =>
             setState(() => _query = v.trim().replaceAll(RegExp(r'駅$'), '')),

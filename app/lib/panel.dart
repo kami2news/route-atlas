@@ -215,7 +215,7 @@ class _Headline extends StatelessWidget {
         fact(
             '1 年の収支',
             yenText(r.balanceYenPerYear),
-            money.abs() >= 1e4 ? '${signed(money, yenText(money))} 変化' : null),
+            money.abs() >= 1e4 ? '差 ${signed(money, yenText(money))}' : null),
         if (rail) ...[
           const SizedBox(width: Km1Space.md),
           fact('建設費', '${comma(r.constructionOku)}$nbsp億円'),
