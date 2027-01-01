@@ -178,7 +178,7 @@ Result simulate(DemandModel model, Service s, {String? exclude, Site? site}) {
   var demand = 0.0, revenue = 0.0, parallel = 0.0;
   for (var i = 0; i < n; i++) {
     for (var j = 0; j < n; j++) {
-      if (i == j) continue;
+      if (i == j || _samePlace(s.stops[i], s.stops[j])) continue;
       final lo = math.min(i, j), hi = math.max(i, j);
       final along = at[hi] - at[lo];
       final d = base.typical[i][j] * serviceFactor(s, along, refTrips);
@@ -186,10 +186,8 @@ Result simulate(DemandModel model, Service s, {String? exclude, Site? site}) {
       demand += d;
       final paid = d * s.fareFor(along);
       revenue += paid;
-      if (along > 0) {
-        fareChange[lo] += paid / along;
-        fareChange[hi] -= paid / along;
-      }
+      fareChange[lo] += paid / along;
+      fareChange[hi] -= paid / along;
       use[i] += d;
       use[j] += d;
       change[lo] += d;
@@ -248,6 +246,9 @@ Result simulate(DemandModel model, Service s, {String? exclude, Site? site}) {
   );
 }
 
+/// 環状の路線の始点と終点など、同じ場所どうしの移動は数えない。
+bool _samePlace(Stop a, Stop b) => a.at.kmTo(b.at) < 0.01;
+
 List<double> _fromStart(List<double> section) {
   final at = [0.0];
   for (final km in section) {
@@ -273,7 +274,7 @@ List<List<double>> pairRiders(Site site, Service s, Result r) {
     for (var i = 0; i < s.stops.length; i++)
       [
         for (var j = 0; j < s.stops.length; j++)
-          i < j
+          i < j && !_samePlace(s.stops[i], s.stops[j])
               ? (site.typical[i][j] + site.typical[j][i]) *
                   serviceFactor(s, at[j] - at[i], refTrips) * fit
               : 0.0

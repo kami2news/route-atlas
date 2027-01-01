@@ -24,10 +24,8 @@ void check(DemandModel model, Scenario s, String why) {
   expect(sum(r.stopUse), near(2 * r.riders, slack(r.riders)), reason: why);
   expect(sum(r.sectionCostYen),
       near(r.operatingCostYen, slack(r.operatingCostYen)), reason: why);
-  if (r.lengthKm > 0) {
-    expect(sum(r.sectionRevenueYen), near(r.revenueYen, slack(r.revenueYen)),
-        reason: why);
-  }
+  expect(sum(r.sectionRevenueYen), near(r.revenueYen, slack(r.revenueYen)),
+      reason: why);
   final pairs = pairRiders(site, s.service, r);
   expect(sum([for (final row in pairs) ...row]),
       near(r.riders, slack(r.riders)), reason: why);
@@ -168,6 +166,13 @@ void main() {
           '${m.name} 200 か所');
     }
   }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('同じ場所に停留所が 2 つあっても、その間の移動は数えない', () {
+    for (final m in Mode.values) {
+      final s = Scenario.initial(m, stops: const [Stop('1', a), Stop('2', a)]);
+      expect(simulate(model, s.service).riders, 0, reason: m.name);
+    }
+  });
 
   test('でたらめな路線 200 本でも、合計が合う', () {
     final random = math.Random(7);
