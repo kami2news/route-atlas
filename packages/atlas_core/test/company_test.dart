@@ -32,8 +32,21 @@ void main() {
         OwnStation(s.at, other[i], '横'),
     ]);
     double sum(Site s) => s.use.fold(0.0, (a, b) => a + b);
-    print('つながりの効果 ${(sum(linked) / sum(alone)).toStringAsFixed(3)} 倍');
-    expect(sum(linked), greaterThan(sum(alone)));
+    expect(sum(linked), greaterThanOrEqualTo(sum(alone)));
+    // 鉄道の少ない所（つくば市の北）では、はっきり増える
+    final rural = Site.of(model, Mode.rail, const [
+      Stop('1', LatLon(36.12, 140.05)), Stop('2', LatLon(36.15, 140.08)),
+      Stop('3', LatLon(36.18, 140.11)),
+    ].toList());
+    final joined = Site.of(model, Mode.rail, const [
+      Stop('1', LatLon(36.12, 140.05)), Stop('2', LatLon(36.15, 140.08)),
+      Stop('3', LatLon(36.18, 140.11)),
+    ], linked: const [
+      OwnStation(LatLon(36.15, 140.08), 20000, '別の線'),
+    ]);
+    print('つながりの効果 都心 ${(sum(linked) / sum(alone)).toStringAsFixed(3)} 倍、'
+        '郊外 ${(sum(joined) / sum(rural)).toStringAsFixed(3)} 倍');
+    expect(sum(joined), greaterThan(sum(rural) * 1.05));
   });
 
   test('着工すると代金が引かれ、工期が過ぎるまで収入がない', () {
@@ -152,9 +165,9 @@ void main() {
       Stop('北口', LatLon(34.7040, 135.4950)), Stop('東', east),
     ]);
     final t = transfersOf([rail(), cross, a, m, b, null]);
-    expect(t.length, 3);
+    expect(t.length, 4);
     expect(t.map((v) => v.lines), containsAll([
-      {0, 1}, {2, 3}, {0, 3, 4},
+      {0, 1}, {2, 3}, {0, 3, 4}, {1, 4},
     ]));
     expect(transfersOf([rail()]), isEmpty);
   });

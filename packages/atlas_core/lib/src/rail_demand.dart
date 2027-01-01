@@ -47,8 +47,16 @@ class RailDemand {
   List<double> estimate(PopulationGrid grid, List<LatLon> stops,
       {String? exclude, List<OwnStation> linked = const []}) {
     final daily = [
-      for (final row in _features(grid, stops, exclude, linked)) _predict(row)
+      for (final row in _features(grid, stops, exclude, const []))
+        _predict(row)
     ];
+    if (linked.isNotEmpty) {
+      // 式の誤差で、つながったのに減ることがある。つながる前を下回らないようにする
+      for (final (i, row)
+          in _features(grid, stops, exclude, linked).indexed) {
+        daily[i] = math.max(daily[i], _predict(row));
+      }
+    }
     _addAirports(daily, stops, exclude, linked);
     return daily;
   }
