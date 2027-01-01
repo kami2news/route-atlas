@@ -10,7 +10,10 @@ import 'scene_frame.dart' if (dart.library.js_interop) 'scene_frame_web.dart';
 Map<String, dynamic> sceneOf(AtlasState state) {
   double round(double v) => (v * 100).roundToDouble() / 100;
   final on = state.operating;
-  final chosen = on.indexWhere((o) => o.index == state.current);
+  // 路線の画面からはその路線、会社の画面からは地上の路線を先に見せる
+  final chosen = on.indexWhere((o) => state.atCompany
+      ? o.scenario.mode != Mode.air
+      : o.index == state.current);
   return {
     'minutes': round(state.clock.minutes),
     'line': chosen < 0 ? 0 : chosen,
