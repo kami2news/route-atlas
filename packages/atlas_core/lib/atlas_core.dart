@@ -12,3 +12,5 @@ export 'src/existing_line.dart';
 export 'src/track_router.dart';
 export 'src/timetable.dart';
 export 'src/company.dart';
+export 'src/fortune.dart';
+export 'src/transfer.dart';

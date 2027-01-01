@@ -20,6 +20,7 @@ import 'clock_bar.dart';
 import 'format.dart';
 import 'map_view.dart';
 import 'panel.dart';
+import 'scene.dart';
 import 'sheets.dart';
 
 void main() => runApp(MaterialApp(
@@ -184,6 +185,14 @@ class _AtlasScreenState extends State<AtlasScreen> {
                       onChanged: state.setDrawing,
                     ),
                   ),
+                  if (state.operating.isNotEmpty)
+                    _OnMap(
+                      child: TextButton(
+                          onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                  builder: (_) => ScenePage(sceneOf(state)))),
+                          child: const Text('3D で見る')),
+                    ),
                   _MapButtons(
                     onSearch: () => _search(state),
                     onLayers: () => showLayers(context, state),
