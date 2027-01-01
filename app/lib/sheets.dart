@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'atlas_data.dart';
 import 'atlas_state.dart';
+import 'charts.dart';
 import 'format.dart';
 
 /// 見本と実在の路線から 1 つ選ぶ。選んだら true。
@@ -48,6 +49,111 @@ Future<void> showStop(BuildContext context, AtlasState state, int index) =>
       context: context,
       title: '停留所 ${index + 1}',
       builder: (_) => _StopEditor(state, index),
+    );
+
+/// 曲がり角を押したとき。
+Future<void> showBend(
+        BuildContext context, AtlasState state, int section, int index) =>
+    showKm1BottomSheet<void>(
+      context: context,
+      title: '曲がり角',
+      builder: (context) {
+        Widget action(Km1BIconName icon, String label, VoidCallback run) =>
+            Km1ListItem(
+                leading: Km1BIcon(icon),
+                title: label,
+                onTap: () {
+                  Navigator.of(context).pop();
+                  run();
+                });
+        final s = state.now;
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: Km1Space.sm),
+            child: Text(
+                '${s.stops[section].name} から ${s.stops[section + 1].name} までの途中。'
+                '四角を動かすと、線の形が変わります。',
+                style: Km1Text.body1
+                    .copyWith(color: context.km1.inkSecondary)),
+          ),
+          action(Km1BIconName.location, 'ここを停留所にする',
+              () => state.bendToStop(section, index, 0.15)),
+          action(Km1BIconName.delete, '曲がり角をなくす',
+              () => state.removeBend(section, index)),
+        ]);
+      },
+    );
+
+/// 区間ごとに造りを選ぶ。
+Future<void> showSections(BuildContext context, AtlasState state) =>
+    showKm1BottomSheet<void>(
+      context: context,
+      title: '区間ごとの造り',
+      builder: (_) => ListenableBuilder(
+          listenable: state, builder: (_, _) => _Sections(state)),
+    );
+
+class _Sections extends StatelessWidget {
+  const _Sections(this.state);
+  final AtlasState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = state.now, c = context.km1;
+    final r = state.result;
+    if (r == null) return const SizedBox();
+    final same = '路線と同じ（${s.structure.label}）';
+    // 選ぶ欄は null を「選んでいない」とみなすので、先頭の「路線と同じ」は 0 番にする
+    final types = Scenario.structuresOf(s.mode);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: Km1Space.sm),
+        child: Text(
+            '建設費 ${comma(r.constructionOku)}$nbsp億円。'
+            '地図では、地下を破線、既存線を中の白い線で描きます。',
+            style: Km1Text.body1.copyWith(color: c.inkSecondary)),
+      ),
+      for (var i = 0; i < s.stops.length - 1; i++)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: Km1Space.sm),
+          child: Km1Field(
+            label: '${s.stops[i].name} 〜 ${s.stops[i + 1].name}'
+                '　${r.sectionKm[i].toStringAsFixed(1)}${nbsp}km・'
+                '${comma(r.sectionKm[i] * s.service.okuPerKmOf(i))}$nbsp億円',
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Km1Select<int>(
+                key: ValueKey((i, s.stops[i].structure, s.structure)),
+                width: 240,
+                semanticLabel: '${s.stops[i].name} からの造り',
+                items: [for (var k = 0; k <= types.length; k++) k],
+                labelOf: (k) => k == 0 ? same : types[k - 1].label,
+                value: s.stops[i].structure == null
+                    ? 0
+                    : types.indexOf(s.stops[i].structure!) + 1,
+                onChanged: (k) =>
+                    state.setSectionStructure(i, k == 0 ? null : types[k - 1]),
+              ),
+            ),
+          ),
+        ),
+    ]);
+  }
+}
+
+/// どの停留所の間に何人乗るかの、三角の表。
+Future<void> showPairs(BuildContext context, AtlasState state) =>
+    showDialog<void>(
+      context: context,
+      builder: (context) => Dialog(
+        insetPadding: const EdgeInsets.all(Km1Space.lg),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 960),
+          child: PairTable(
+              stops: [for (final s in state.now.stops) s.name],
+              pairs: state.pairsOf(state.now, state.result!)),
+        ),
+      ),
     );
 
 class _SearchField extends StatelessWidget {

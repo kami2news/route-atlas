@@ -123,6 +123,7 @@ class _AtlasScreenState extends State<AtlasScreen> {
             state: state,
             controller: _map,
             onStop: (i) => showStop(context, state, i),
+            onBend: (section, i) => showBend(context, state, section, i),
           ),
           Positioned(
             top: Km1Space.md,
@@ -328,6 +329,11 @@ class _SpotCard extends StatelessWidget {
           FilledButton(
             onPressed: () => state.addSpot(between: true),
             child: Text('${stops[i].name} と ${stops[i + 1].name} の間に足す'),
+          ),
+        if (i != null && state.now.mode != Mode.air)
+          OutlinedButton(
+            onPressed: () => state.addBend(i, spot.stop.at),
+            child: const Text('ここで線を曲げる'),
           ),
         OutlinedButton(
           onPressed: () => state.addSpot(between: false),

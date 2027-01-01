@@ -220,6 +220,108 @@ with sync_playwright() as p:
         f.write(page.locator("flt-semantics-host").first.inner_html()[:60000])
     context.close()
 
+    # 線を曲げる、区間ごとの造り、組み合わせの表
+    def opened(query, width=1280, height=900, **more):
+        c = browser.new_context(viewport={"width": width, "height": height}, **more)
+        p = c.new_page()
+        p.on("pageerror", lambda e: errors.append(f"曲げる: {e}"))
+        p.on("console", lambda m: errors.append(f"曲げる: {m.text[:300]}")
+             if "EXCEPTION" in m.text else None)
+        p.goto(BASE + query)
+        p.wait_for_timeout(16000)
+        return p
+
+    def drag_to(x1, y1, x2, y2):
+        page.mouse.move(x1, y1)
+        page.mouse.down()
+        page.mouse.move((x1 + x2) / 2, (y1 + y2) / 2, steps=6)
+        page.mouse.move(x2, y2, steps=6)
+        page.mouse.up()
+        page.wait_for_timeout(800)
+
+    page = opened("")
+    for x, y in ((200, 500), (700, 500)):
+        page.mouse.click(x, y)
+        page.wait_for_timeout(900)
+    do("線の真ん中を動かして曲げる", lambda: drag_to(450, 500, 450, 300))
+    shot("bent")
+    do("曲がった辺をもう一度曲げる", lambda: drag_to(325, 400, 260, 340))
+    do("曲がり角を動かす", lambda: drag_to(450, 300, 500, 260))
+    shot("bent-twice")
+    page.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")
+    page.wait_for_timeout(1500)
+
+    def count(role, name):
+        return page.get_by_role(role, name=name).count()
+
+    def bends(n):
+        assert count("button", "の先の曲がり角") == n, count("button", "の先の曲がり角")
+    do("曲がり角が 2 つある", lambda: bends(2))
+    do("曲がり角を押す", lambda: page.mouse.click(500, 260))
+    shot("bend-sheet")
+    do("停留所にする", lambda: press("button", "ここを停留所にする"))
+    do("曲がり角が 1 つになる", lambda: bends(1))
+    do("条件", lambda: center(page.get_by_role("tab", name="条件")))
+    do("区間ごとの造り", lambda: center(
+        page.get_by_role("button", name="区間ごとに造りを変える")))
+    shot("sections")
+
+    def choose():
+        # 欄を開いて、「地下」を選ぶ
+        box = page.get_by_role("dialog").first.bounding_box(timeout=8000) \
+            if page.get_by_role("dialog").count() else {"x": 400, "y": 130}
+        page.mouse.click(box["x"] + 130, 272)
+        page.wait_for_timeout(1000)
+        shot("sections-open")
+        center(page.get_by_role("menuitem", name="地下").first
+               if page.get_by_role("menuitem", name="地下").count()
+               else page.get_by_role("button", name="地下").first)
+    do("地下を選ぶ", choose)
+    shot("sections-tunnel")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(800)
+    do("結果", lambda: center(page.get_by_role("tab", name="結果")))
+    shot("mixed")
+
+    many = base64.urlsafe_b64encode(json.dumps({
+        "name": "200 か所の路線", "mode": "rail", "structure": "elevated",
+        "stops": [[f"停留所その {i}", 35.6 + (i % 7) * 0.002, 139.2 + i * 0.004]
+                  + ([{"structure": "tunnel"}] if i % 2 else []) for i in range(200)],
+        "trips": 1000, "seats": 5000, "fare": 2000}).encode()).decode().rstrip("=")
+    for name, width, height in (("many", 1280, 900), ("many-phone", 390, 844)):
+        page = opened("?r=" + many, width, height)
+        page.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")
+        page.wait_for_timeout(2500)
+        shot(name)
+
+        def table():
+            found = page.get_by_role("button", name="すべての組み合わせを表で見る")
+            for _ in range(20):
+                box = found.first.bounding_box(timeout=2000) if found.count() else None
+                if box and box["y"] < height - 80:
+                    break
+                page.mouse.move(width - 150, height - 150)
+                page.mouse.wheel(0, 300)
+                page.wait_for_timeout(300)
+            center(found.first)
+        do("200 か所の表を開く " + name, table)
+        shot(name + "-pairs")
+        page.mouse.move(width / 2, height / 2)
+        page.mouse.wheel(0, 9000)
+        page.mouse.wheel(9000, 0)
+        shot(name + "-pairs-end")
+    page = opened("?demo=1")
+    page.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")
+    page.wait_for_timeout(1500)
+    for _ in range(2):
+        page.mouse.move(1100, 600)
+        page.mouse.wheel(0, 420)
+        page.wait_for_timeout(400)
+    shot("top-pairs")
+    do("見本の表", lambda: center(
+        page.get_by_role("button", name="すべての組み合わせを表で見る")))
+    shot("pairs")
+
     # スマホの大きさで、地図の広さを変える
     context = browser.new_context(viewport={"width": 390, "height": 844},
                                   has_touch=True)

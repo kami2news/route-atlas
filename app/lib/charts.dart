@@ -8,14 +8,14 @@ import 'format.dart';
 /// 区間や停留所の人数を、横の棒で並べる。
 class CountBars extends StatelessWidget {
   const CountBars({super.key, required this.rows});
-  final List<(String, double)> rows;
+  final List<(String, double, String?)> rows; // 見出し、人数、補足
 
   @override
   Widget build(BuildContext context) {
     final c = context.km1;
     final top = rows.fold(0.0, (m, r) => math.max(m, r.$2));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      for (final (label, value) in rows)
+      for (final (label, value, note) in rows)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: Km1Space.xs),
           child: Column(
@@ -42,6 +42,13 @@ class CountBars extends StatelessWidget {
                     child: ColoredBox(color: c.brandStroke),
                   ),
                 ),
+                if (note != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: Km1Space.xxs),
+                    child: Text(note,
+                        style: Km1Text.caption1
+                            .copyWith(color: c.inkSecondary)),
+                  ),
               ]),
         ),
     ]);
@@ -144,4 +151,137 @@ class _FarePainter extends CustomPainter {
   @override
   bool shouldRepaint(_FarePainter old) =>
       old.points != points || old.fare != fare || old.c != c;
+}
+
+/// 停留所の組ごとの人数の、三角の表。両方向の合計を 1 つのます目に書く。
+/// 停留所が 200 か所でも動くように、見えている行だけを描く。
+class PairTable extends StatefulWidget {
+  const PairTable({super.key, required this.stops, required this.pairs});
+  final List<String> stops;
+  final List<List<double>> pairs; // [i][j]（i < j）だけに値がある
+
+  @override
+  State<PairTable> createState() => _PairTableState();
+}
+
+class _PairTableState extends State<PairTable> {
+  final _across = ScrollController(), _down = ScrollController();
+
+  static const _cell = 64.0, _row = 32.0;
+
+  @override
+  void dispose() {
+    _across.dispose();
+    _down.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.km1;
+    final stops = widget.stops, pairs = widget.pairs;
+    final n = stops.length;
+    var top = 0.0;
+    for (final row in pairs) {
+      for (final v in row) {
+        top = math.max(top, v);
+      }
+    }
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(
+            Km1Space.lg, Km1Space.sm, Km1Space.sm, Km1Space.xs),
+        child: Row(children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text('どの停留所の間に乗るか',
+                  style: Km1Text.subtitle2.copyWith(color: c.ink)),
+            ),
+          ),
+          IconButton(
+            tooltip: '閉じる',
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Km1BIcon(Km1BIconName.dismiss, inherit: true),
+          ),
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Km1Space.lg),
+        child: Text(
+            '1 日の乗車人数の推計。両方向の合計です。ます目から右へたどった停留所と、上へたどった停留所の間の人数で、'
+            '濃いほど多い組です。組ごとの実績はないので、確かさは駅の合計より下がります。',
+            style: Km1Text.caption1.copyWith(color: c.inkSecondary)),
+      ),
+      const SizedBox(height: Km1Space.sm),
+      Flexible(
+        child: Scrollbar(
+          controller: _across,
+          thumbVisibility: true,
+          child: SingleChildScrollView(
+            controller: _across,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(
+                Km1Space.lg, 0, Km1Space.lg, Km1Space.lg),
+            child: SizedBox(
+              width: _cell * (n - 1) + 200,
+              child: ListView.builder(
+                controller: _down,
+                shrinkWrap: n < 40,
+                itemExtent: _row,
+                itemCount: n,
+                itemBuilder: (context, j) => Semantics(
+                  label: '${stops[j]}。${[
+                    for (var i = 0; i < j; i++)
+                      '${stops[i]} と ${comma(pairs[i][j])} 人'
+                  ].join('、')}',
+                  child: ExcludeSemantics(
+                    child: Row(children: [
+                      for (var i = 0; i < j; i++)
+                        _pair(pairs[i][j], top),
+                      SizedBox(
+                        width: 180,
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: Km1Space.sm),
+                          child: Text(stops[j],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  Km1Text.body1Strong.copyWith(color: c.ink)),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _pair(double v, double top) {
+    final share = top <= 0 ? 0.0 : math.sqrt(v / top);
+    // 紺を白に混ぜた色。濃いところは白い字、薄いところは黒い字で読む
+    final fill = Color.lerp(
+        const Color(0xFFF2F3FB), const Color(0xFF10218B), share * 0.9)!;
+    return Container(
+      width: _cell - 2,
+      height: _row - 2,
+      margin: const EdgeInsets.all(1),
+      padding: const EdgeInsets.symmetric(horizontal: Km1Space.xs),
+      alignment: Alignment.centerRight,
+      color: fill,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(comma(v),
+            style: Km1Text.caption1.copyWith(
+                color: share > 0.55
+                    ? const Color(0xFFFFFFFF)
+                    : const Color(0xFF1B1F27),
+                fontFeatures: const [FontFeature.tabularFigures()])),
+      ),
+    );
+  }
 }

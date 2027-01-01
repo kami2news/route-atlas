@@ -307,6 +307,7 @@ class _ResultTab extends StatelessWidget {
             exclude: s.line)
         : const <ExistingLine>[];
     final years = r.paybackYears;
+    final mixed = s.stops.any((p) => p.structure != null);
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (source != null) ...[
@@ -340,28 +341,53 @@ class _ResultTab extends StatelessWidget {
               note: '約 ${l.lengthKm.round()} km・${l.stops.length} 駅、'
                   '2024 年度の乗降客数の半分'),
       ],
+      if (s.stops.length > 2) ...[
+        _groupGap,
+        _Heading('乗る人が多い組み合わせ（両方向・1 日）'),
+        for (final (i, j, v) in _topPairs(state.pairsOf(s, r)))
+          _Fact('${s.stops[i].name} 〜 ${s.stops[j].name}',
+              '${comma(v)}$nbsp人'),
+        const SizedBox(height: Km1Space.sm),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(
+              onPressed: () => showPairs(context, state),
+              child: const Text('すべての組み合わせを表で見る')),
+        ),
+      ],
       _groupGap,
       _Heading('お金'),
       _Fact('運賃収入', '${yenText(r.revenueYen)}/日'),
       _Fact('走らせる費用', '${yenText(r.operatingCostYen)}/日',
           note: switch (s.mode) {
+            Mode.rail when mixed => '区間ごとの造りに合わせて計算'
+                '（1 両 1 km あたり、地下は 1,093 円、ほかは 577 円）',
             Mode.rail => s.structure == Structure.tunnel
                 ? '地下鉄 10 事業者の平均（1 両 1 km あたり 1,093 円）で計算'
                 : '大手民鉄 15 社の平均（1 両 1 km あたり 577 円）で計算',
             Mode.bus => '乗合バスの平均（1 km あたり 604 円）で計算',
             Mode.air => '1 席 1 km あたり 13 円の仮置き',
           }),
+      _Fact('費用に対する収入',
+          r.operatingCostYen <= 0
+              ? '0$nbsp%'
+              : '${comma(r.revenueYen / r.operatingCostYen * 100)}$nbsp%',
+          note: '100 % より小さいと赤字です'),
       _Fact('1 年の収支', '${yenText(r.balanceYenPerYear)}/年',
           note: '建設費を除く'),
       if (rail) ...[
         _Fact('建設費', '${comma(r.constructionOku)}$nbsp億円',
-            note: s.okuPerKm == null
+            note: mixed
+                ? '区間ごとの造りの単価で合計'
+                : s.okuPerKm == null
                 ? '1 km あたり ${comma(s.structure.okuPerKm)} 億円'
                     '（${s.structure.basis}）'
                 : '1 km あたり ${comma(s.okuPerKm!)} 億円（自分で決めた値）'),
         _Fact(
             '建設費を収支で返す年数',
-            years == null
+            r.constructionOku <= 0
+                ? '建設費なし'
+            : years == null
                 ? '返せない（赤字）'
                 : years > 999
                     ? '1,000$nbsp年以上'
@@ -369,11 +395,22 @@ class _ResultTab extends StatelessWidget {
             note: '利子と補助金は含みません'),
       ],
       _groupGap,
-      _Heading('区間ごとの人数（両方向・1 日）'),
+      _Heading('区間ごとの人数と収支（両方向・1 日）'),
       CountBars(rows: [
         for (var i = 0; i < r.sectionRiders.length; i++)
-          ('${s.stops[i].name} 〜 ${s.stops[i + 1].name}', r.sectionRiders[i]),
+          (
+            '${s.stops[i].name} 〜 ${s.stops[i + 1].name}',
+            r.sectionRiders[i],
+            '${rail ? '${s.service.structureOf(i).label}・' : ''}'
+                '${r.sectionKm[i].toStringAsFixed(1)} km・'
+                '収入 ${yenText(r.sectionRevenueYen[i])}、'
+                '費用 ${yenText(r.sectionCostYen[i])}'
+                '${r.sectionCostYen[i] <= 0 ? '' : '（費用の ${comma(r.sectionRevenueYen[i] / r.sectionCostYen[i] * 100)} %）'}',
+          ),
       ]),
+      const SizedBox(height: Km1Space.sm),
+      Text('収入は、運賃を乗った距離で区間に分けたものです。',
+          style: Km1Text.caption1.copyWith(color: context.km1.inkSecondary)),
       _groupGap,
       Km1Alert(
         status: Km1AlertStatus.warning,
@@ -397,6 +434,15 @@ class _ResultTab extends StatelessWidget {
         ]),
       ],
     ]);
+  }
+
+  /// 人数の多い順に 5 組。
+  static List<(int, int, double)> _topPairs(List<List<double>> pairs) {
+    final all = [
+      for (var i = 0; i < pairs.length; i++)
+        for (var j = i + 1; j < pairs.length; j++) (i, j, pairs[i][j])
+    ]..sort((a, b) => b.$3.compareTo(a.$3));
+    return all.take(5).toList();
   }
 
   /// 実績がある駅だけで、推計と実績の合計を比べる。
@@ -444,6 +490,7 @@ class _ServiceTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = state.now;
     final air = s.mode == Mode.air, rail = s.mode == Mode.rail;
+    final own = s.stops.where((p) => p.structure != null).length;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _choice<Mode>(context, '交通機関', s.mode,
           [for (final m in Mode.values) (m, m.label)], state.setMode),
@@ -457,12 +504,22 @@ class _ServiceTab extends StatelessWidget {
               for (final t in Scenario.structuresOf(s.mode)) (t, t.label)
             ],
             (t) => state.edit(s.copyWith(structure: t, okuPerKm: () => null))),
+        if (s.stops.length > 1) ...[
+          const SizedBox(height: Km1Space.sm),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              onPressed: () => showSections(context, state),
+              child: Text(own == 0 ? '区間ごとに造りを変える' : '区間ごとの造り（$own 区間を変更中）'),
+            ),
+          ),
+        ],
       ],
       if (rail) ...[
         _gap,
         Km1SettingRow(
           title: '今ある線路に沿わせる',
-          description: '同じ路線の駅どうしを、線路の形と長さで結びます。ほかは直線です',
+          description: '同じ路線の駅どうしを、線路の形と長さで結びます。自分で曲げた区間は、曲げた形のままです',
           switchValue: s.follow,
           onSwitch: (v) => state.edit(s.copyWith(follow: v)),
         ),
@@ -587,7 +644,8 @@ class _StopsTab extends StatelessWidget {
           onTap: () => showStop(context, state, i),
         ),
       const SizedBox(height: Km1Space.sm),
-      Text('押すと、名前・場所・順番を変えられます。地図では、丸を動かすか、線を押して途中に足せます。',
+      Text('押すと、名前・場所・順番を変えられます。地図では、丸を動かすか、線を押して途中に足せます。'
+          '「引く」のときに線の途中の小さな四角を動かすと、線が曲がります。',
           style: Km1Text.caption1.copyWith(color: context.km1.inkSecondary)),
     ]);
   }
@@ -786,7 +844,11 @@ class _SavedTabState extends State<_SavedTab> {
         Km1CompareSection(title: '条件', rows: [
           Km1CompareRow(
               label: '長さ', values: of((_, r) => '${r.lengthKm.toStringAsFixed(1)}${nbsp}km')),
-          Km1CompareRow(label: '造り', values: of((s, _) => s.structure.label)),
+          Km1CompareRow(
+              label: '造り',
+              values: of((s, _) => s.stops.any((p) => p.structure != null)
+                  ? '区間ごと'
+                  : s.structure.label)),
           Km1CompareRow(label: '運賃', unit: '円', values: of((s, _) => s.fare.round())),
           Km1CompareRow(label: '便数', unit: '本', values: of((s, _) => s.trips)),
           Km1CompareRow(label: '定員', unit: '人', values: of((s, _) => s.seats)),

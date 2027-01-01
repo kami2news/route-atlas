@@ -227,7 +227,11 @@ class AtlasState extends ChangeNotifier {
       ));
 
   void setMode(Mode mode) => edit(Scenario.initial(mode,
-      stops: mode == Mode.air || _now.mode == Mode.air ? const [] : _now.stops,
+      stops: mode == Mode.air || _now.mode == Mode.air
+          ? const []
+          : [
+              for (final s in _now.stops) s.copyWith(structure: () => null)
+            ],
       name: _now.name));
 
   void setPlacing(Placing p) {
@@ -280,7 +284,83 @@ class AtlasState extends ChangeNotifier {
       }
     }
     placing = const Append();
-    edit(_now.copyWith(stops: stops..insert(i, stop)));
+    if (after != null && after < stops.length - 1) {
+      // 途中に足すときは、曲がり角を前後の区間に分ける
+      final from = stops[after];
+      final k = legOf(after, stop.at);
+      stops[after] = from.copyWith(via: from.via.sublist(0, k));
+      stop = stop.copyWith(
+          via: from.via.sublist(k), structure: () => from.structure);
+    }
+    _setStops(stops..insert(i, stop));
+  }
+
+  void _setStops(List<Stop> stops, {bool merge = false}) =>
+      edit(_now.copyWith(stops: Scenario.tidy(stops)), merge: merge);
+
+  /// [section] 番目の区間の折れ線のうち、[at] にいちばん近い辺の番号。
+  int legOf(int section, LatLon at) {
+    final line = [
+      _now.stops[section].at,
+      ..._now.stops[section].via,
+      _now.stops[section + 1].at,
+    ];
+    var best = 0;
+    var least = double.infinity;
+    for (var k = 0; k < line.length - 1; k++) {
+      // その辺に寄り道したときに、どれだけ長くなるか
+      final more =
+          line[k].kmTo(at) + at.kmTo(line[k + 1]) - line[k].kmTo(line[k + 1]);
+      if (more < least) {
+        least = more;
+        best = k;
+      }
+    }
+    return best;
+  }
+
+  // ---- 曲がり角と、区間ごとの造り ----
+
+  void _setVia(int section, List<LatLon> via) {
+    final stops = [..._now.stops];
+    stops[section] = stops[section].copyWith(via: via);
+    _setStops(stops);
+  }
+
+  /// [slot] 番目に曲がり角を足す。null なら、いちばん近い辺に入れる。
+  void addBend(int section, LatLon at, {int? slot}) {
+    final via = _now.stops[section].via;
+    if (via.length >= Scenario.maxVia) return;
+    _setVia(section, [...via]..insert(slot ?? legOf(section, at), at));
+  }
+
+  void moveBend(int section, int index, LatLon at) =>
+      _setVia(section, [..._now.stops[section].via]..[index] = at);
+
+  void removeBend(int section, int index) =>
+      _setVia(section, [..._now.stops[section].via]..removeAt(index));
+
+  /// 曲がり角を停留所にする。
+  void bendToStop(int section, int index, double snapKm) {
+    final at = _now.stops[section].via[index];
+    final stop = _stopAt(at, snapKm);
+    final stops = [..._now.stops];
+    if (stops.length >= Scenario.maxStops) return;
+    final from = stops[section];
+    stops[section] = from.copyWith(via: from.via.sublist(0, index));
+    stops.insert(
+        section + 1,
+        stop.copyWith(
+            via: from.via.sublist(index + 1),
+            structure: () => from.structure));
+    _setStops(stops);
+  }
+
+  /// 区間の造り。null なら路線全体と同じ。
+  void setSectionStructure(int section, Structure? structure) {
+    final stops = [..._now.stops];
+    stops[section] = stops[section].copyWith(structure: () => structure);
+    _setStops(stops);
   }
 
   /// 地図を押した場所を停留所にする。[snapKm] 以内に駅があれば、その駅に置く。
@@ -293,7 +373,9 @@ class AtlasState extends ChangeNotifier {
         addStop(stop, after: index);
       case Move(:final index):
         placing = const Append();
-        edit(_now.copyWith(stops: [..._now.stops]..[index] = stop));
+        _setStops([..._now.stops]
+          ..[index] =
+              _now.stops[index].copyWith(name: stop.name, at: stop.at));
     }
     placing = const Append();
     notifyListeners();
@@ -320,17 +402,32 @@ class AtlasState extends ChangeNotifier {
 
   void renameStop(int i, String name) {
     final stops = [..._now.stops];
-    stops[i] = Stop(name, stops[i].at);
-    edit(_now.copyWith(stops: stops));
+    stops[i] = stops[i].copyWith(name: name);
+    _setStops(stops);
   }
 
-  void removeStop(int i) =>
-      edit(_now.copyWith(stops: [..._now.stops]..removeAt(i)));
+  void removeStop(int i) {
+    final stops = [..._now.stops];
+    final gone = stops.removeAt(i);
+    if (i > 0) {
+      // 前の区間とつながるので、曲がり角も引き継ぐ
+      stops[i - 1] = stops[i - 1].copyWith(
+          via: [...stops[i - 1].via, ...gone.via]
+              .take(Scenario.maxVia)
+              .toList());
+    }
+    _setStops(stops);
+  }
 
   void shiftStop(int i, int by) {
     final stops = [..._now.stops];
     stops.insert(i + by, stops.removeAt(i));
-    edit(_now.copyWith(stops: stops));
+    // 隣が変わる区間の曲がり角は、意味がなくなるので消す
+    final first = i < i + by ? i : i + by;
+    for (var k = first - 1; k <= first + 1; k++) {
+      if (k >= 0 && k < stops.length) stops[k] = stops[k].copyWith(via: const []);
+    }
+    _setStops(stops);
   }
 
   // ---- 計算（同じ条件は使い回す） ----
@@ -340,7 +437,8 @@ class AtlasState extends ChangeNotifier {
 
   Site _siteOf(Scenario s) {
     final key = '${s.mode.name}/${s.line}/'
-        '${s.stops.map((p) => '${p.at.lat},${p.at.lon}').join(' ')}';
+        '${s.stops.map((p) => '${p.at.lat},${p.at.lon}'
+            '${s.mode == Mode.bus ? p.via.map((v) => '>${v.lat},${v.lon}').join() : ''}').join(' ')}';
     if (_sites.length > 50) _sites.clear();
     return _sites[key] ??=
         Site.of(data.model, s.mode, s.stops, exclude: s.line);
@@ -357,10 +455,14 @@ class AtlasState extends ChangeNotifier {
 
   final _paths = <String, SectionPath?>{};
 
-  /// 区間ごとの道すじ。直線で結ぶ区間は null。
+  /// 区間ごとの道すじ。自分で付けた曲がり角を、今ある線路より優先する。直線で結ぶ区間は null。
   List<SectionPath?> pathsOf(Scenario s) => [
         for (var i = 0; i < s.stops.length - 1; i++)
-          s.follow && s.mode == Mode.rail
+          s.stops[i].via.isNotEmpty
+              ? SectionPath(
+                  [s.stops[i].at, ...s.stops[i].via, s.stops[i + 1].at],
+                  sectionLength(s.mode, s.stops[i], s.stops[i + 1].at))
+          : s.follow && s.mode == Mode.rail
               ? _path(s.stops[i].at, s.stops[i + 1].at)
               : null
       ];
@@ -379,6 +481,10 @@ class AtlasState extends ChangeNotifier {
 
   Result? get result => resultOf(_now);
 
+  /// 停留所の組ごとの 1 日の乗車人数（両方向の合計）。
+  List<List<double>> pairsOf(Scenario s, Result r) =>
+      pairRiders(_siteOf(s), s.service, r);
+
   /// もとにした実在の路線。駅を動かしていなければ、実績と比べられる。
   ExistingLine? get source => _now.line == null
       ? null
@@ -387,6 +493,7 @@ class AtlasState extends ChangeNotifier {
   bool get sameAsSource {
     final l = source;
     if (l == null || l.stops.length != _now.stops.length) return false;
+    if (_now.stops.any((s) => s.via.isNotEmpty)) return false;
     for (var i = 0; i < l.stops.length; i++) {
       if (l.stops[i].at.kmTo(_now.stops[i].at) > 0.02) return false;
     }

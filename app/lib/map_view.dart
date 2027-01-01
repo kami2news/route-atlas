@@ -27,11 +27,13 @@ class AtlasMap extends StatefulWidget {
     required this.state,
     required this.controller,
     required this.onStop,
+    required this.onBend,
   });
 
   final AtlasState state;
   final MapController controller;
   final ValueChanged<int> onStop; // 停留所を押したとき
+  final void Function(int section, int index) onBend; // 曲がり角を押したとき
 
   @override
   State<AtlasMap> createState() => _AtlasMapState();
@@ -39,6 +41,7 @@ class AtlasMap extends StatefulWidget {
 
 class _AtlasMapState extends State<AtlasMap> {
   (int, Offset)? _drag; // 動かしている停留所と、画面上の位置
+  _BendDrag? _bend; // 動かしている曲がり角
   List<Polyline<Object>>? _tracks;
   Color? _trackColor;
 
@@ -75,10 +78,37 @@ class _AtlasMapState extends State<AtlasMap> {
     final paths = state.pathsOf(state.now);
     return [
       for (final (i, p) in paths.indexed)
-        p == null || _drag?.$1 == i || _drag?.$1 == i + 1
-            ? [_pointOf(i), _pointOf(i + 1)]
+        p == null ||
+                state.now.stops[i].via.isNotEmpty ||
+                _bend?.handle.section == i ||
+                _drag?.$1 == i ||
+                _drag?.$1 == i + 1
+            ? [_pointOf(i), ..._viaOf(i), _pointOf(i + 1)]
             : [for (final q in p.points) toMap(q)]
     ];
+  }
+
+  /// 動かしている途中の位置を反映した曲がり角。
+  List<ll.LatLng> _viaOf(int i) {
+    final via = [for (final p in state.now.stops[i].via) toMap(p)];
+    final b = _bend;
+    if (b != null && b.handle.section == i) {
+      final at = widget.controller.camera.screenOffsetToLatLng(b.at);
+      b.handle.isNew
+          ? via.insert(b.handle.index, at)
+          : via[b.handle.index] = at;
+    }
+    return via;
+  }
+
+  void _dropBend() {
+    final b = _bend;
+    setState(() => _bend = null);
+    if (b == null) return;
+    final at = fromMap(widget.controller.camera.screenOffsetToLatLng(b.at));
+    b.handle.isNew
+        ? state.addBend(b.handle.section, at, slot: b.handle.index)
+        : state.moveBend(b.handle.section, b.handle.index, at);
   }
 
   /// 押した場所から 10 px 以内を通る区間。
@@ -174,17 +204,24 @@ class _AtlasMapState extends State<AtlasMap> {
           ]),
         PolylineLayer(polylines: [
           for (final (i, line) in _sections().indexed)
-            Polyline(
-              points: line,
-              color: brand,
-              borderColor: paper,
-              borderStrokeWidth: 2,
-              // 人が多い区間ほど太くする
-              strokeWidth: top <= 0
-                  ? 4
-                  : 3 + 9 * math.sqrt(result!.sectionRiders[i] / top),
-            ),
+            ..._lineOf(line, s.service.structureOf(i),
+                // 人が多い区間ほど太くする
+                top <= 0
+                    ? 4
+                    : 3 + 9 * math.sqrt(result!.sectionRiders[i] / top)),
         ]),
+        if (s.mode != Mode.air && s.stops.length > 1)
+          _BendLayer(
+            state: state,
+            drag: _bend,
+            onTap: (h, at) => h.isNew
+                ? state.press(
+                    fromMap(at), _snapKm(widget.controller.camera), h.section)
+                : widget.onBend(h.section, h.index),
+            onDrag: (d) => setState(() => _bend = d),
+            onDrop: _dropBend,
+            onCancel: () => setState(() => _bend = null),
+          ),
         MarkerLayer(markers: [
           if (spot != null)
             Marker(
@@ -269,6 +306,161 @@ class _AtlasMapState extends State<AtlasMap> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 路線の 1 区間。地下は破線、既存線は細い線にして、色に頼らず見分けられるようにする。
+List<Polyline<Object>> _lineOf(
+    List<ll.LatLng> points, Structure structure, double width) {
+  const brand = Color(0xFF10218B), paper = Color(0xFFFFFFFF);
+  Polyline<Object> line(Color color, double width,
+          {double border = 0, StrokePattern pattern = const StrokePattern.solid()}) =>
+      Polyline(
+          points: points,
+          color: color,
+          borderColor: paper,
+          borderStrokeWidth: border,
+          strokeWidth: width,
+          pattern: pattern);
+  return switch (structure) {
+    Structure.tunnel => [
+        line(const Color(0xFFB8BFE4), width, border: 2),
+        line(brand, width, pattern: StrokePattern.dashed(segments: const [14, 9])),
+      ],
+    Structure.existing => [
+        line(brand, width, border: 2),
+        line(paper, math.max(1, width * 0.4)),
+      ],
+    _ => [line(brand, width, border: 2)],
+  };
+}
+
+/// 区間の途中の印。[isNew] は、動かすと曲がり角になる場所（まだ曲がり角ではない）。
+class BendHandle {
+  const BendHandle(this.section, this.index, this.isNew);
+  final int section, index;
+  final bool isNew;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BendHandle &&
+      other.section == section &&
+      other.index == index &&
+      other.isNew == isNew;
+  @override
+  int get hashCode => Object.hash(section, index, isNew);
+}
+
+class _BendDrag {
+  const _BendDrag(this.handle, this.at);
+  final BendHandle handle;
+  final Offset at; // 画面上の位置
+}
+
+/// 曲がり角の四角。「引く」のときは、辺の真ん中にも、動かすと曲がる小さな四角を出す。
+class _BendLayer extends StatelessWidget {
+  const _BendLayer({
+    required this.state,
+    required this.drag,
+    required this.onTap,
+    required this.onDrag,
+    required this.onDrop,
+    required this.onCancel,
+  });
+  final AtlasState state;
+  final _BendDrag? drag;
+  final void Function(BendHandle, ll.LatLng) onTap;
+  final ValueChanged<_BendDrag> onDrag;
+  final VoidCallback onDrop, onCancel;
+
+  static const _room = 90.0; // 辺が画面上でこれより短ければ、真ん中の印は出さない
+
+  @override
+  Widget build(BuildContext context) {
+    final camera = MapCamera.of(context);
+    final view = (Offset.zero & camera.size).inflate(40);
+    final handles = <(BendHandle, ll.LatLng)>[];
+    final stops = state.now.stops;
+    for (final (i, path) in state.pathsOf(state.now).indexed) {
+      final via = stops[i].via;
+      for (final (k, p) in via.indexed) {
+        handles.add((BendHandle(i, k, false), toMap(p)));
+      }
+      if (!state.drawing || via.length >= Scenario.maxVia) continue;
+      // 今ある線路に沿う区間は、道すじの真ん中に 1 つだけ出す
+      final line = via.isEmpty && path != null
+          ? null
+          : [stops[i].at, ...via, stops[i + 1].at];
+      if (line == null) {
+        final ends = camera.latLngToScreenOffset(toMap(stops[i].at)) -
+            camera.latLngToScreenOffset(toMap(stops[i + 1].at));
+        if (ends.distance > _room) {
+          handles.add((
+            BendHandle(i, 0, true),
+            toMap(path!.points[path.points.length ~/ 2])
+          ));
+        }
+        continue;
+      }
+      for (var k = 0; k < line.length - 1; k++) {
+        final a = camera.latLngToScreenOffset(toMap(line[k]));
+        final b = camera.latLngToScreenOffset(toMap(line[k + 1]));
+        if ((a - b).distance > _room) {
+          handles.add((
+            BendHandle(i, k, true),
+            camera.screenOffsetToLatLng((a + b) / 2)
+          ));
+        }
+      }
+    }
+    return MarkerLayer(markers: [
+      for (final (h, home) in handles)
+        if (drag?.handle == h ||
+            view.contains(camera.latLngToScreenOffset(home)))
+          _marker(camera, h, home),
+    ]);
+  }
+
+  Marker _marker(MapCamera camera, BendHandle h, ll.LatLng home) {
+    const brand = Color(0xFF10218B), paper = Color(0xFFFFFFFF);
+    final moving = drag?.handle == h;
+    final size = h.isNew && !moving ? 10.0 : 14.0;
+    final box = h.isNew && !moving ? 28.0 : 36.0;
+    final handle = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onTap(h, home),
+      onPanStart: (_) =>
+          onDrag(_BendDrag(h, camera.latLngToScreenOffset(home))),
+      onPanUpdate: (d) => onDrag(_BendDrag(
+          h, (drag?.at ?? camera.latLngToScreenOffset(home)) + d.delta)),
+      onPanCancel: onCancel,
+      onPanEnd: (_) => onDrop(),
+      child: Center(
+        child: Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            color: paper,
+            border: Border.all(
+                color: h.isNew && !moving ? brand.withValues(alpha: 0.6) : brand,
+                width: 2),
+          ),
+        ),
+      ),
+    );
+    return Marker(
+      key: ValueKey(h),
+      point: moving ? camera.screenOffsetToLatLng(drag!.at) : home,
+      width: box,
+      height: box,
+      child: h.isNew
+          // 同じことが「見る」で線を押してもできるので、読み上げには出さない
+          ? ExcludeSemantics(child: handle)
+          : Semantics(
+              button: true,
+              label: '${state.now.stops[h.section].name} の先の曲がり角 ${h.index + 1}',
+              child: handle),
     );
   }
 }

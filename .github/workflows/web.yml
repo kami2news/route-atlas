@@ -16,6 +16,8 @@ jobs:
         working-directory: app
       - run: flutter analyze --no-fatal-infos
         working-directory: app
+      - run: flutter test
+        working-directory: app
       - run: flutter build web --release --base-href /route-atlas/
         working-directory: app
       - name: 画面を撮る
