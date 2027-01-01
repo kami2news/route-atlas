@@ -686,7 +686,7 @@ class Scene {
     this._place(w, front);
     this._camera(w, h, front, dt);
     this._signs(mx, my);
-    this._hud(w, dt);
+    this._hud(w);
     this.map.triggerRepaint();
   }
 
@@ -870,13 +870,8 @@ class Scene {
     }
   }
 
-  _hud(now, dt) {
+  _hud(now) {
     const run = this.run, line = this.line, t = this.minutes;
-    if (this.playing && dt > 0 && this._was && this._was.run === run) {
-      const v = Math.abs(now.d - this._was.d) / (dt * this.rate * 60) * 3.6;
-      if (v < 2000) this.speed = this.speed === undefined ? v : this.speed + (v - this.speed) * 0.2;
-    }
-    this._was = {run, d: now.d};
     if (this._said && performance.now() - this._said < 200) return;
     this._said = performance.now();
     const text = (id, v) => { if ($(id).textContent !== v) $(id).textContent = v; };
@@ -891,13 +886,16 @@ class Scene {
     const wait = Math.ceil((run.start - t) * 60);
     const hour = clamp(Math.floor(t / 60) - 5, 0, 19);
     const from = now.next === null ? run.to : now.next - (run.down ? 1 : -1);
+    // 前後 0.5 秒で進む長さから出す。時計が止まっていても、その時刻の速さが分かる
+    const speed = Math.abs(run.where(t + 1 / 120).d - run.where(t - 1 / 120).d) * 3.6;
     const load = line.flow[Math.min(from, run.down ? now.next ?? from : (now.next ?? from))] * line.rate[hour];
     text('state', [
       now.next === null ? `${line.stops[run.to]} に到着`
           : wait > 0 ? `${line.stops[run.from]} で発車待ち`
           : now.moving ? `次は ${line.stops[now.next]}` : `${line.stops[from]} に停車中`,
-      `時速 ${Math.round(now.moving ? this.speed || 0 : 0)}\u00a0km`,
+      `時速 ${Math.round(speed)}\u00a0km`,
       load > 0 ? `混雑 ${Math.round(load * 100)}\u00a0%` : '',
+      this.playing ? '' : '時計は止まっています',
     ].filter(Boolean).join('・'));
   }
 }
