@@ -395,6 +395,56 @@ with sync_playwright() as p:
         do(name + " 1 年進める", lambda: press("button", "1 年進める"))
         shot(name + "-year")
 
+        def months():
+            # 出来事が起きたら 2 つ目を選びながら、20 年進める
+            for _ in range(60):
+                wait = page.get_by_text("出来事への対応を選んでください")
+                if wait.count():
+                    shot(name + "-event")
+                    for label in ("見送る", "ふだんどおり走らせる", "便を間引いてしのぐ",
+                                  "様子を見る", "何もしない"):
+                        found = page.get_by_role("button", name=label)
+                        if found.count():
+                            center(found.first)
+                            break
+                    assert not wait.count(), "出来事を選べない"
+                    return
+                press("button", "1 年進める")
+        do(name + " 出来事が起きるまで進めて、対応を選ぶ", months)
+        shot(name + "-years")
+
+    # 3D：枠の中のページが描けて、時計が進み、見方を変えられる
+    for name, width, height in (("scene", 1280, 800), ("scene-phone", 390, 844)):
+        page = opened("?company=1", width, height)
+        page.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")
+        page.wait_for_timeout(2500)
+        do(name + " 開く", lambda: press("button", "3D で見る"))
+        page.wait_for_timeout(25000)
+        shot(name)
+
+        def moves():
+            inner = next(f for f in page.frames if "scene" in f.url)
+            ask = "[scene.ready, scene.minutes, scene.vehicles.fixed.length, scene.lines.length]"
+            before = inner.evaluate(ask)
+            page.wait_for_timeout(5000)
+            after = inner.evaluate(ask)
+            print("console: 3D", before, after)
+            assert after[0] and after[1] > before[1] and after[3] == 6, (before, after)
+            for i in range(6):
+                inner.select_option("#line", str(i))
+                page.wait_for_timeout(6000)
+                assert inner.evaluate("scene.run && scene.run.line === scene.line")
+                if name == "scene":
+                    shot(f"{name}-{i}")
+            for view in ("cab", "free", "follow"):
+                inner.click(f"#view [data-value={view}]")
+                page.wait_for_timeout(1500)
+            inner.click("#next")
+            inner.click("#prev")
+        do(name + " 時計・路線・見方", moves)
+        do(name + " 地図に戻る", lambda: press("button", "地図に戻る"))
+        shot(name + "-back")
+
     # スマホの大きさで、地図の広さを変える
     context = browser.new_context(viewport={"width": 390, "height": 844},
                                   has_touch=True)
