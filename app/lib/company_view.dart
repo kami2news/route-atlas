@@ -118,9 +118,8 @@ class _CompanyPageState extends State<CompanyPage> {
       .addPostFrameCallback((_) => widget.onPicked());
 
   Future<void> _sample() async {
-    if (state.company.lines.any((l) => l.draft.stops.length > 1) ||
-        state.company.managed) {
-      final ok = await _ask(context, '見本の会社に入れ替えますか？',
+    if (state.hasOwn) {
+      final ok = await askFirst(context, '見本の会社に入れ替えますか？',
           'いまの会社の路線と決算は消えます。残すときは、先に「保存・比較」から書き出してください。', '入れ替える');
       if (!ok) return;
     }
@@ -137,7 +136,7 @@ class _CompanyPageState extends State<CompanyPage> {
   }
 
   Future<void> _free() async {
-    if (await _ask(context, '自由に引くモードに戻しますか？',
+    if (await askFirst(context, '自由に引くモードに戻しますか？',
         '資金・年月・決算の記録は消えます。路線は残ります。', '戻す')) {
       state.stopManaging();
     }
@@ -183,7 +182,7 @@ class _CompanyPageState extends State<CompanyPage> {
             tooltip: '${lineName(l.draft, i)} をなくす',
             onPressed: () async {
               if (l.draft.stops.isEmpty ||
-                  await _ask(
+                  await askFirst(
                       context,
                       '「${lineName(l.draft, i)}」をなくしますか？',
                       l.open == null
@@ -423,7 +422,8 @@ class _StartFormState extends State<_StartForm> {
   }
 }
 
-Future<bool> _ask(
+/// 取り返しのつかないことの前に確かめる。
+Future<bool> askFirst(
         BuildContext context, String title, String body, String yes) async =>
     await showDialog<bool>(
       context: context,

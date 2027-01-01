@@ -869,7 +869,18 @@ class _SavedTabState extends State<_SavedTab> {
       ]);
       if (file == null) return;
       final text = await file.readAsString();
-      if (state.importCompany(text)) {
+      final company = AtlasState.companyIn(text);
+      if (company != null) {
+        if (!mounted) return;
+        if (state.hasOwn &&
+            !await askFirst(
+                context,
+                'ファイルの会社に入れ替えますか？',
+                'いまの会社の路線と決算は消えます。残すときは、先に「会社を書き出す」を押してください。',
+                '入れ替える')) {
+          return;
+        }
+        state.openCompany(company);
         widget.onPicked();
         return;
       }

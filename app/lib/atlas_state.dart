@@ -184,8 +184,13 @@ class AtlasState extends ChangeNotifier {
       storageFailed = true; // 保存できない環境でも、試算は使える
     }
     if (company != null) {
-      _take(company, 0);
       atCompany = true;
+      if (hasOwn) {
+        companyError = '見本の会社は開いていません。作った会社が残っているためです。'
+            '入れ替えるときは、下の「見本の会社を開く」を押してください。';
+      } else {
+        _take(company, 0);
+      }
     }
     if (opened != null) _add(opened);
     drawing = _now.stops.length < 2;
@@ -252,19 +257,16 @@ class AtlasState extends ChangeNotifier {
         'company': company.toJson(),
       });
 
-  /// 会社のファイルなら、いまの会社と入れ替えて true を返す。
-  bool importCompany(String text) {
+  /// 会社のファイルなら、その会社を返す。路線のファイルなら null。
+  static Company? companyIn(String text) {
     final root = jsonDecode(text);
-    if (root is! Map || root['company'] is! Map) return false;
-    final Company read;
+    if (root is! Map || root['company'] is! Map) return null;
     try {
-      read = Company.fromJson(
+      return Company.fromJson(
           (root['company'] as Map).cast<String, dynamic>());
     } catch (_) {
       throw const FormatException('会社の内容を読み取れません');
     }
-    openCompany(read);
-    return true;
   }
 
   /// 読み込んだ路線の数を返す。形式が違えば [FormatException]。
@@ -413,6 +415,10 @@ class AtlasState extends ChangeNotifier {
     placing = const Append();
     drawing = _now.stops.length < 2;
   }
+
+  /// 消えると困る会社があるか。
+  bool get hasOwn =>
+      company.managed || company.lines.any((l) => l.draft.stops.length > 1);
 
   bool get full => company.lines.length >= Company.maxLines;
 

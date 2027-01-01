@@ -141,6 +141,22 @@ void main() {
     expect(c.now.name, '共有');
   });
 
+  test('見本の会社のリンクを開いても、作った会社は消えない', () async {
+    SharedPreferences.setMockInitialValues({});
+    final a = AtlasState(data);
+    await a.restore(company: data.sampleCompany);
+    expect(a.company.lines.length, 6); // まだ何もなければ、見本が開く
+    final b = AtlasState(data);
+    SharedPreferences.setMockInitialValues({});
+    await b.restore();
+    b.open(rail(35.2, name: '大事な線'));
+    final c = AtlasState(data);
+    await c.restore(company: data.sampleCompany);
+    expect(c.now.name, '大事な線');
+    expect(c.company.lines.length, 1);
+    expect(c.companyError, isNotNull);
+  });
+
   test('0.5 までの描きかけを引き継ぎ、壊れた記録では落ちない', () async {
     SharedPreferences.setMockInitialValues(
         {'draft': rail(35.2, name: '前の版').toLink()});
@@ -160,10 +176,10 @@ void main() {
     final a = sample()..startManaging(cash: 5e11, publicShare: 0);
     a..build()..advance(3);
     final b = AtlasState(data);
-    expect(b.importCompany(a.exportCompany()), isTrue);
+    b.openCompany(AtlasState.companyIn(a.exportCompany())!);
     expect(jsonEncode(b.company.toJson()), jsonEncode(a.company.toJson()));
-    expect(b.importCompany(a.exportJson()), isFalse);
-    expect(() => b.importCompany('{"company":{"lines":1}}'),
+    expect(AtlasState.companyIn(a.exportJson()), isNull);
+    expect(() => AtlasState.companyIn('{"company":{"lines":1}}'),
         throwsFormatException);
   });
 
