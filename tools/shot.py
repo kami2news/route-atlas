@@ -251,7 +251,7 @@ with sync_playwright() as p:
         page.wait_for_timeout(900)
     do("線の真ん中を動かして曲げる", lambda: drag_to(450, 500, 450, 300))
     shot("bent")
-    do("曲がった辺をもう一度曲げる", lambda: drag_to(330, 419, 260, 340))
+    do("曲がった辺をもう一度曲げる", lambda: drag_to(322, 399, 260, 340))
     do("曲がり角を動かす", lambda: drag_to(450, 300, 500, 260))
     shot("bent-twice")
     page.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")

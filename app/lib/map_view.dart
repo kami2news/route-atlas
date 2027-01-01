@@ -319,6 +319,7 @@ class _AtlasMapState extends State<AtlasMap> {
                     : 3 + 9 * math.sqrt(result!.sectionRiders[i] / top),
                 lineColor(state.current)),
         ]),
+        _VehicleLayer(state),
         if (editing && s.mode != Mode.air && s.stops.length > 1)
           _BendLayer(
             state: state,
@@ -333,7 +334,6 @@ class _AtlasMapState extends State<AtlasMap> {
             onDrop: _dropBend,
             onCancel: () => setState(() => _bend = null),
           ),
-        _VehicleLayer(state),
         _NameLayer(state, others),
         if (editing) Builder(builder: (context) {
           final numbered = _numbered(MapCamera.of(context), points);
