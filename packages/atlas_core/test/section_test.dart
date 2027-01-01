@@ -51,6 +51,21 @@ void main() {
         closeTo(straight, 1e-9));
   });
 
+  test('鉄道は、遠回りするほど乗る人が減る', () {
+    for (final perKm in [0.0, 20.0]) {
+      var before = double.infinity;
+      for (final south in [34.70, 34.68, 34.65, 34.60, 34.50, 34.20]) {
+        final s = two(Mode.rail, via: [LatLon(south, 135.54)])
+            .copyWith(farePerKm: perKm);
+        final d = simulate(model, s.service).demand;
+        expect(d, lessThanOrEqualTo(before), reason: '$perKm 円/km、緯度 $south');
+        before = d;
+      }
+      final plain = two(Mode.rail).copyWith(farePerKm: perKm);
+      expect(before, lessThan(simulate(model, plain.service).demand * 0.2));
+    }
+  });
+
   test('バスは、曲がり角を通る道の人口で人数が変わる', () {
     final plain = two(Mode.bus), bent = two(Mode.bus, via: const [c]);
     expect(simulate(model, bent.service).demand,

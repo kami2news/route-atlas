@@ -143,14 +143,17 @@ class Site {
 
 /// 「ふつうの運行」に比べて、どれだけ使われるか（1 が同じ、最大で 2）。
 /// 待ち時間・乗車時間・運賃の差を分に換算する。運賃を上げ続けると 0 に近づく。
-double serviceFactor(Service s, double rideKm, double refTrips) {
+/// [refKm] は、遠回りをしないときの道のり。省くと [rideKm] と同じ。
+double serviceFactor(Service s, double rideKm, double refTrips,
+    {double? refKm}) {
+  final plain = refKm ?? rideKm;
   final a = Assumptions.of(s.mode);
   double wait(double trips) =>
       math.min(s.operatingHours * 60 / trips / 2, a.maxWaitMinutes);
   final delta = wait(s.tripsPerDay.toDouble()) -
       wait(refTrips) +
-      (rideKm / s.speedKmh - rideKm / a.refSpeed) * 60 +
-      (s.fareFor(rideKm) - Assumptions.refFare(s.mode, rideKm)) /
+      (rideKm / s.speedKmh - plain / a.refSpeed) * 60 +
+      (s.fareFor(rideKm) - Assumptions.refFare(s.mode, plain)) /
           a.valueOfTimeYenPerMin;
   return 2 / (1 + math.exp(delta / a.logitScaleMinutes));
 }
@@ -171,6 +174,7 @@ Result simulate(DemandModel model, Service s, {String? exclude, Site? site}) {
   final at = _fromStart(section);
   final length = at.last;
   final refTrips = _refTrips(s.mode, base);
+  final plain = _fromStart(_plainKm(s, section));
 
   final change = List<double>.filled(n + 1, 0); // 区間の人数の増減
   final fareChange = List<double>.filled(n + 1, 0); // 1 km あたりの運賃収入の増減
@@ -181,7 +185,8 @@ Result simulate(DemandModel model, Service s, {String? exclude, Site? site}) {
       if (i == j || _samePlace(s.stops[i], s.stops[j])) continue;
       final lo = math.min(i, j), hi = math.max(i, j);
       final along = at[hi] - at[lo];
-      final d = base.typical[i][j] * serviceFactor(s, along, refTrips);
+      final d = base.typical[i][j] *
+          serviceFactor(s, along, refTrips, refKm: plain[hi] - plain[lo]);
       if (d <= 0) continue;
       demand += d;
       final paid = d * s.fareFor(along);
@@ -257,6 +262,15 @@ List<double> _fromStart(List<double> section) {
   return at;
 }
 
+/// 自分で曲げた区間を、曲げていないとみなした道のり。遠回りの不便を測る基準にする。
+List<double> _plainKm(Service s, List<double> section) => [
+      for (var i = 0; i < section.length; i++)
+        s.stops[i].via.isEmpty
+            ? section[i]
+            : sectionLength(
+                s.mode, Stop('', s.stops[i].at), s.stops[i + 1].at)
+    ];
+
 /// ふつうとみなす便数。航空は客数で大きく違うので、1 便 120 人になる便数にする。
 double _refTrips(Mode mode, Site site) {
   if (mode != Mode.air) return Assumptions.of(mode).refTrips;
@@ -269,6 +283,7 @@ double _refTrips(Mode mode, Site site) {
 List<List<double>> pairRiders(Site site, Service s, Result r) {
   final at = _fromStart(r.sectionKm);
   final refTrips = _refTrips(s.mode, site);
+  final plain = _fromStart(_plainKm(s, r.sectionKm));
   final fit = r.demand > 0 ? r.riders / r.demand : 0.0;
   return [
     for (var i = 0; i < s.stops.length; i++)
@@ -276,7 +291,9 @@ List<List<double>> pairRiders(Site site, Service s, Result r) {
         for (var j = 0; j < s.stops.length; j++)
           i < j && !_samePlace(s.stops[i], s.stops[j])
               ? (site.typical[i][j] + site.typical[j][i]) *
-                  serviceFactor(s, at[j] - at[i], refTrips) * fit
+                  serviceFactor(s, at[j] - at[i], refTrips,
+                      refKm: plain[j] - plain[i]) *
+                  fit
               : 0.0
       ]
   ];
