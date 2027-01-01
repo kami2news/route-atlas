@@ -327,14 +327,16 @@ export class Buildings {
       for (const t of s.tiles) {
         const d = gap(t);
         if (d < reach) { if (!t.wait && this.queue < 4) { this.queue++; this._load(t).finally(() => this.queue--); } }
-        if (t.group) t.group.visible = d < reach + 400;
-        if (t.group && d > reach + 2500) {
-          this.scene.remove(t.group);
-          t.group.traverse(o => o.geometry?.dispose());
-          t.group = t.wait = null;
-          this.leaves.delete(t.url);
-        }
       }
+    }
+    for (const t of this.leaves.values()) {
+      const d = Math.hypot(Math.max(t.a[0] - mx, 0, mx - t.b[0]), Math.max(t.a[1] - my, 0, my - t.b[1])) / origin.unit;
+      t.group.visible = d < reach + 400;
+      if (d < reach + 2500) continue;
+      this.scene.remove(t.group);
+      t.group.traverse(o => o.geometry?.dispose());
+      t.group = t.wait = null;
+      this.leaves.delete(t.url);
     }
   }
   settleAll() { for (const t of this.leaves.values()) if (t.group) settle(t.group); }

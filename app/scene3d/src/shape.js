@@ -171,6 +171,10 @@ function make(extra = {}) {
       if (vq.x > 0.85) { // 石や土は、汚れと粒を付ける
         float fine = smoothstep(60.0, 10.0, distance(wp, cameraPosition));
         diffuseColor.rgb *= 0.74 + 0.3 * sn(wp * 0.45) + 0.22 * sn(wp * vec3(2.2, 0.5, 2.2)) + (vq.x > 0.98 ? 1.1 : 0.25) * fine * (sn(wp * 9.0) - 0.5);
+        if (vq.x > 0.96 && vq.x < 0.98) { // 葉の細かい明暗
+          float leaf = smoothstep(220.0, 30.0, distance(wp, cameraPosition));
+          diffuseColor.rgb *= mix(0.9, 0.35 + 0.75 * sn(wp * 3.1) + 0.75 * sn(wp * 8.0), leaf);
+        }
       }`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vq.x;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vq.y;')

@@ -76,11 +76,11 @@ function tree(kind, fine) {
   const m = new Shape(), leaf = color([1, 1, 1], 0.97, 0, 0, 1), bark = color([0.2, 0.15, 0.11], 0.95);
   m.bar([0, 0, -0.3], [0, 0, kind === 'cone' ? 1.6 : 2.6], 0.28, bark);
   const ball = (x, y, z, r, tall, k) => {
-    const s = fine ? 8 : 5, rings = fine ? 6 : 4, all = [];
+    const s = fine ? 11 : 6, rings = fine ? 8 : 4, all = [];
     for (let j = 0; j <= rings; j++) {
       const a = Math.PI * j / rings;
       all.push(Array.from({length: s}, (_, i) => {
-        const b = 2 * Math.PI * i / s, q = r * (0.8 + 0.4 * hash(i + k * 17, j + k));
+        const b = 2 * Math.PI * i / s, q = r * (0.86 + 0.28 * hash(i + k * 17, j + k));
         return [x + Math.sin(a) * Math.cos(b) * q, y + Math.sin(a) * Math.sin(b) * q, z - Math.cos(a) * q * tall];
       }));
     }
@@ -388,10 +388,10 @@ export class Town {
         if (this.corridor.blocks(gx, gy, 3)) continue;
         const q = groundRaw(gx, gy);
         if (q === SEA || q === undefined) continue;
-        spots.push([(gx - mx) / unit, q, (gy - my) / unit, 0.7 + hash(i, j) * 0.75, q > 120 && hash(j, i) < 0.6 ? 'cone' : hash(i + 4, j) < 0.16 ? 'cone' : 'round', false]);
+        spots.push([(gx - mx) / unit, q, (gy - my) / unit, 0.5 + hash(i, j) * 0.6, q > 120 && hash(j, i) < 0.6 ? 'cone' : hash(i + 4, j) < 0.16 ? 'cone' : 'round', false]);
       }
     }
-    const most = 3200, step = Math.max(1, spots.length / most);
+    const most = 3600, step = Math.max(1, spots.length / most);
     const pick = [];
     for (let i = 0; i < spots.length; i += step) pick.push(spots[Math.floor(i)]);
     for (const kind of ['round', 'cone']) {
@@ -413,7 +413,7 @@ export class Town {
     const s = 0.8 + h * 0.4, m = this.month;
     if (kind === 'cone') return [0.055 * s, 0.115 * s, 0.05 * s];
     const bare = (h * 7.3) % 1;
-    if (m === 4 && bare < (street ? 0.6 : 0.12)) return [0.78, 0.5 + 0.08 * h, 0.58]; // 桜
+    if (m === 4 && bare < (street ? 0.6 : 0.05)) return [0.78, 0.5 + 0.08 * h, 0.58]; // 桜
     if ((m === 11 || m === 12) && bare < 0.55) return h < 0.5 ? [0.48 * s, 0.13, 0.04] : [0.55 * s, 0.33 * s, 0.05];
     if ((m === 1 || m === 2 || m === 12) && bare < 0.5) return [0.2 * s, 0.16 * s, 0.11 * s];
     return m >= 4 && m <= 6 ? [0.12 * s, 0.215 * s, 0.055 * s] : [0.085 * s, 0.155 * s, 0.05 * s];

@@ -231,7 +231,7 @@ class Scene {
     // 空の色は、時計が動いたぶんだけ直す
     if (this._light !== Math.floor(this.minutes * 4)) {
       this._light = Math.floor(this.minutes * 4);
-      const far = mix(0.000085, 0.000016, high);
+      const far = mix(0.000085, 0.000023, high);
       this.sky.set(this.minutes, focus[1], this.month, focus[0], far);
       night.value = this.sky.night;
       const t = this.minutes / 60;
@@ -252,12 +252,10 @@ class Scene {
       this._walked = this.seconds;
       this.terrain.update(camera, focus[0], focus[1], air ? 100000 : 36000);
       const reach = high > 0.25 ? 0 : 1;
-      if (reach) {
-        this.buildings.update(focus[0], focus[1], this.q.build);
-        this.left = this.town.update(focus[0], focus[1], this.q.town);
-      }
+      this.buildings.update(focus[0], focus[1], this.q.build * reach);
+      this.left = this.town.update(focus[0], focus[1], this.q.town * reach);
     }
-    if (high < 0.3 && (this.frames % 3 === 0 || dt > 0.06)) this.tracks.update(focus[0], focus[1], this.q.build + 300);
+    if (this.frames % 3 === 0 || dt > 0.06) this.tracks.update(focus[0], focus[1], high < 0.3 ? this.q.build + 300 : 0);
     this.town.drive(this.playing ? dt * Math.min(4, this.rate * 60) : 0, focus[0], focus[1], high > 0.25 ? 0 : this.q.cars);
     this._place(now, front);
     this._people(focus);
