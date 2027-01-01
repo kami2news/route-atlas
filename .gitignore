@@ -5,3 +5,6 @@ pubspec.lock
 .DS_Store
 /app/assets/
 __pycache__/
+app/scene3d/node_modules/
+app/web/scene/scene.js*
+app/web/scene/draco/

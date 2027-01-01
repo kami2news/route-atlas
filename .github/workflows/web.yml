@@ -12,6 +12,12 @@ jobs:
         with:
           channel: stable
       - run: mkdir -p app/assets && cp data/*.bin data/*.json app/assets/ && rm app/assets/parity.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 3D の画面を組み立てる
+        run: npm ci && node build.mjs
+        working-directory: app/scene3d
       - run: flutter pub get
         working-directory: app
       - run: flutter analyze --no-fatal-infos

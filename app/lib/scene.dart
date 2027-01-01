@@ -17,6 +17,8 @@ Map<String, dynamic> sceneOf(AtlasState state) {
   return {
     'minutes': round(state.clock.minutes),
     'line': chosen < 0 ? 0 : chosen,
+    // 季節。木の色と、日の高さが変わる
+    'month': state.company.managed ? state.company.monthOfYear : 4,
     'lines': [
       for (final o in on)
         () {
@@ -110,7 +112,7 @@ class ScenePage extends StatelessWidget {
               padding: const EdgeInsets.only(left: Km1Space.md),
               child: Row(children: [
                 Expanded(
-                  child: Text('3D で見る（建物の高さは仮の値）',
+                  child: Text('3D で見る',
                       overflow: TextOverflow.ellipsis,
                       style: Km1Text.body1Strong.copyWith(color: c.ink)),
                 ),

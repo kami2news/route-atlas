@@ -424,19 +424,19 @@ with sync_playwright() as p:
 
         def moves():
             inner = next(f for f in page.frames if "scene" in f.url)
-            ask = "[scene.ready, scene.minutes, scene.vehicles.fixed.length, scene.lines.length]"
+            ask = "[!!scene.ready, scene.minutes, scene.renderer.info.render.triangles, scene.lines.length, scene.tracks.parts.size, scene.town.tiles.size]"
             before = inner.evaluate(ask)
             page.wait_for_timeout(5000)
             after = inner.evaluate(ask)
             print("console: 3D", before, after)
-            assert after[0] and after[1] > before[1] and after[3] == 6, (before, after)
+            assert after[0] and after[1] > before[1] and after[3] == 6 and after[4] > 0, (before, after)
             for i in range(6):
                 inner.select_option("#line", str(i))
                 page.wait_for_timeout(6000)
                 assert inner.evaluate("scene.run && scene.run.line === scene.line")
                 if name == "scene":
                     shot(f"{name}-{i}")
-            for view in ("cab", "free", "follow"):
+            for view in ("cab", "side", "free", "follow"):
                 inner.click(f"#view [data-value={view}]")
                 page.wait_for_timeout(1500)
             inner.click("#next")
