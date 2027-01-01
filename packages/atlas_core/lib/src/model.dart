@@ -4,10 +4,32 @@ import 'assumptions.dart';
 import 'demand.dart';
 import 'geo.dart';
 
+/// 停留所。[via] と [structure] は、ここから次の停留所までの区間の性質。
 class Stop {
-  const Stop(this.name, this.at);
+  const Stop(this.name, this.at, {this.via = const [], this.structure});
   final String name;
   final LatLon at;
+  final List<LatLon> via; // 途中の曲がり角
+  final Structure? structure; // null なら路線全体と同じ造り
+
+  Stop copyWith({String? name, LatLon? at, List<LatLon>? via,
+          Structure? Function()? structure}) =>
+      Stop(name ?? this.name, at ?? this.at,
+          via: via ?? this.via,
+          structure: structure == null ? this.structure : structure());
+}
+
+/// 区間の道のり。曲がり角があれば折れ線の長さ。直線に一定の倍率を掛けた値より短くはしない。
+double sectionLength(Mode mode, Stop from, LatLon to) {
+  final straight = from.at.kmTo(to) * Assumptions.of(mode).detour;
+  if (from.via.isEmpty) return straight;
+  var sum = 0.0;
+  var last = from.at;
+  for (final p in [...from.via, to]) {
+    sum += last.kmTo(p);
+    last = p;
+  }
+  return math.max(sum, straight);
 }
 
 class Service {
@@ -40,6 +62,11 @@ class Service {
   final List<double?>? sectionKm;
 
   double fareFor(double km) => fareYen + farePerKmYen * km;
+
+  /// [i] 番目の区間の造りと、1 km あたりの建設費（億円）。
+  Structure structureOf(int i) => stops[i].structure ?? structure;
+  double okuPerKmOf(int i) =>
+      stops[i].structure?.okuPerKm ?? okuPerKm ?? structure.okuPerKm;
 }
 
 class Result {
@@ -49,6 +76,8 @@ class Result {
     required this.peakLoad,
     required this.sectionRiders,
     required this.sectionKm,
+    required this.sectionRevenueYen,
+    required this.sectionCostYen,
     required this.stopUse,
     required this.lengthKm,
     required this.vehicles,
@@ -63,6 +92,8 @@ class Result {
   final double peakLoad; // ピーク時の最混雑区間の乗車率（1.0 = 満員）
   final List<double> sectionRiders; // 区間ごとの乗車人数（両方向）
   final List<double> sectionKm;
+  final List<double> sectionRevenueYen; // 1 日。運賃を乗った距離で区間に分けたもの
+  final List<double> sectionCostYen; // 1 日
   final List<double> stopUse; // 停留所ごとの乗降人数（乗車＋降車）
   final double lengthKm;
   final int vehicles;
@@ -97,7 +128,9 @@ class Site {
       {String? exclude}) {
     final at = [for (final s in stops) s.at];
     return Site(
-      typical: model.typical(mode, at, exclude: exclude),
+      typical: model.typical(mode, at, exclude: exclude, via: [
+        for (final s in stops) s.via,
+      ]),
       parallel: mode == Mode.air
           ? const []
           : [for (final p in at) model.rail.linesNear(p, exclude: exclude)],
@@ -133,23 +166,14 @@ Result simulate(DemandModel model, Service s, {String? exclude, Site? site}) {
 
   final section = [
     for (var i = 0; i < n - 1; i++)
-      s.sectionKm?[i] ?? s.stops[i].at.kmTo(s.stops[i + 1].at) * a.detour
+      s.sectionKm?[i] ?? sectionLength(s.mode, s.stops[i], s.stops[i + 1].at)
   ];
-  final at = [0.0]; // 始点からの道のり
-  for (final km in section) {
-    at.add(at.last + km);
-  }
+  final at = _fromStart(section);
   final length = at.last;
-
-  var refTrips = a.refTrips;
-  if (s.mode == Mode.air) {
-    // 航空は客数で便数が大きく違うので、1 便 120 人になる便数をふつうとみなす
-    final daily = base.typical.fold(
-        0.0, (sum, row) => sum + row.fold(0.0, (x, y) => x + y));
-    refTrips = (daily / 2 / 120).clamp(1.0, 100.0);
-  }
+  final refTrips = _refTrips(s.mode, base);
 
   final change = List<double>.filled(n + 1, 0); // 区間の人数の増減
+  final fareChange = List<double>.filled(n + 1, 0); // 1 km あたりの運賃収入の増減
   final use = List<double>.filled(n, 0);
   var demand = 0.0, revenue = 0.0, parallel = 0.0;
   for (var i = 0; i < n; i++) {
@@ -160,7 +184,12 @@ Result simulate(DemandModel model, Service s, {String? exclude, Site? site}) {
       final d = base.typical[i][j] * serviceFactor(s, along, refTrips);
       if (d <= 0) continue;
       demand += d;
-      revenue += d * s.fareFor(along);
+      final paid = d * s.fareFor(along);
+      revenue += paid;
+      if (along > 0) {
+        fareChange[lo] += paid / along;
+        fareChange[hi] -= paid / along;
+      }
       use[i] += d;
       use[j] += d;
       change[lo] += d;
@@ -171,10 +200,11 @@ Result simulate(DemandModel model, Service s, {String? exclude, Site? site}) {
       }
     }
   }
-  final flow = <double>[];
-  var on = 0.0;
+  final flow = <double>[], sectionRevenue = <double>[];
+  var on = 0.0, farePerKm = 0.0;
   for (var k = 0; k < n - 1; k++) {
     flow.add(on += change[k]);
+    sectionRevenue.add((farePerKm += fareChange[k]) * section[k]);
   }
 
   // 片方向の最混雑区間をピーク 1 時間の定員と比べる
@@ -191,20 +221,62 @@ Result simulate(DemandModel model, Service s, {String? exclude, Site? site}) {
     Mode.air => s.seats,
   };
 
+  final sectionCost = [
+    for (var i = 0; i < n - 1; i++)
+      2 * section[i] * s.tripsPerDay * units *
+          Assumptions.unitCost(s.mode, s.structureOf(i))
+  ];
+
   return Result(
     demand: demand,
     riders: demand * fit,
     peakLoad: load,
     sectionRiders: [for (final f in flow) f * fit],
     sectionKm: section,
+    sectionRevenueYen: [for (final v in sectionRevenue) v * fit],
+    sectionCostYen: sectionCost,
     stopUse: [for (final u in use) u * fit],
     lengthKm: length,
     vehicles: math.max(
         1, (cycle * s.tripsPerDay / (s.operatingHours * 60)).ceil()),
     revenueYen: revenue * fit,
-    operatingCostYen: 2 * length * s.tripsPerDay * units *
-        Assumptions.unitCost(s.mode, s.structure),
-    constructionOku: length * (s.okuPerKm ?? s.structure.okuPerKm),
+    operatingCostYen: sectionCost.fold(0.0, (x, y) => x + y),
+    constructionOku: [
+      for (var i = 0; i < n - 1; i++) section[i] * s.okuPerKmOf(i)
+    ].fold(0.0, (x, y) => x + y),
     parallelRiders: parallel * fit,
   );
+}
+
+List<double> _fromStart(List<double> section) {
+  final at = [0.0];
+  for (final km in section) {
+    at.add(at.last + km);
+  }
+  return at;
+}
+
+/// ふつうとみなす便数。航空は客数で大きく違うので、1 便 120 人になる便数にする。
+double _refTrips(Mode mode, Site site) {
+  if (mode != Mode.air) return Assumptions.of(mode).refTrips;
+  final daily = site.typical
+      .fold(0.0, (sum, row) => sum + row.fold(0.0, (x, y) => x + y));
+  return (daily / 2 / 120).clamp(1.0, 100.0);
+}
+
+/// 停留所の組ごとの 1 日の乗車人数（両方向の合計）。[i] < [j] の側だけに入る。
+List<List<double>> pairRiders(Site site, Service s, Result r) {
+  final at = _fromStart(r.sectionKm);
+  final refTrips = _refTrips(s.mode, site);
+  final fit = r.demand > 0 ? r.riders / r.demand : 0.0;
+  return [
+    for (var i = 0; i < s.stops.length; i++)
+      [
+        for (var j = 0; j < s.stops.length; j++)
+          i < j
+              ? (site.typical[i][j] + site.typical[j][i]) *
+                  serviceFactor(s, at[j] - at[i], refTrips) * fit
+              : 0.0
+      ]
+  ];
 }

@@ -107,26 +107,27 @@ class DemandModel {
       airports.reduce((a, b) => a.at.kmTo(p) <= b.at.kmTo(p) ? a : b);
 
   /// ふつうの運行をしたときの、停留所どうしの移動（人 / 日、片方向ずつ）。
+  /// [via] は、停留所ごとの、次の停留所までの曲がり角。バスの沿線の人口に使う。
   List<List<double>> typical(Mode mode, List<LatLon> stops,
-          {String? exclude}) =>
+          {String? exclude, List<List<LatLon>>? via}) =>
       switch (mode) {
         Mode.rail =>
           _pairs(rail.estimate(grid, stops, exclude: exclude)),
-        Mode.bus => _pairs(_busUse(stops)),
+        Mode.bus => _pairs(_busUse(stops, via)),
         Mode.air => _airPairs(stops),
       };
 
   /// 沿線の人口から出した、バス 1 路線の 1 日の乗車人数。
   /// 置いた停留所の間にも、ふつうの間隔で停留所があるものとみなす。
-  double busRiders(List<LatLon> stops) {
-    final parts = _corridor(stops);
+  double busRiders(List<LatLon> stops, [List<List<LatLon>>? via]) {
+    final parts = _corridor(stops, via);
     final sum = parts.fold(0.0, (a, b) => a + b);
     return sum <= 0 ? 0 : math.exp(_bus[0] + _bus[1] * math.log(sum));
   }
 
-  List<double> _busUse(List<LatLon> stops) {
-    final total = busRiders(stops);
-    final part = _corridor(stops);
+  List<double> _busUse(List<LatLon> stops, List<List<LatLon>>? via) {
+    final total = busRiders(stops, via);
+    final part = _corridor(stops, via);
     final sum = part.fold(0.0, (a, b) => a + b);
     if (sum <= 0) return List.filled(stops.length, 0);
     // 沿線の人口に比例して割り振り、駅前には乗り換えの分を足す（仮定）
@@ -141,20 +142,30 @@ class DemandModel {
 
   /// 沿線の人口密度の平均 × 長さを、近い停留所に分けたもの。
   /// tools/calibrate_bus_air.py の corridor と同じ数え方にする。
-  List<double> _corridor(List<LatLon> stops) {
+  List<double> _corridor(List<LatLon> stops, List<List<LatLon>>? via) {
     final part = List<double>.filled(stops.length, 0);
     var length = 0.0;
     var count = 0;
     for (var s = 0; s < stops.length - 1; s++) {
-      final a = stops[s], b = stops[s + 1];
-      final km = a.kmTo(b);
-      length += km;
-      final n = math.max(1, (km / 0.3).round());
-      for (var i = 0; i <= n; i++) {
-        final p = LatLon(a.lat + (b.lat - a.lat) * i / n,
-            a.lon + (b.lon - a.lon) * i / n);
-        part[i * 2 <= n ? s : s + 1] += _density(p);
-        count++;
+      final line = [stops[s], ...?via?[s], stops[s + 1]];
+      var whole = 0.0;
+      for (var k = 0; k < line.length - 1; k++) {
+        whole += line[k].kmTo(line[k + 1]);
+      }
+      length += whole;
+      var done = 0.0;
+      for (var k = 0; k < line.length - 1; k++) {
+        final a = line[k], b = line[k + 1];
+        final km = a.kmTo(b);
+        final n = math.max(1, (km / 0.3).round());
+        for (var i = 0; i <= n; i++) {
+          final p = LatLon(a.lat + (b.lat - a.lat) * i / n,
+              a.lon + (b.lon - a.lon) * i / n);
+          part[(done + km * i / n) * 2 <= whole + 1e-9 ? s : s + 1] +=
+              _density(p);
+          count++;
+        }
+        done += km;
       }
     }
     return [for (final v in part) count == 0 ? 0 : v / count * length];

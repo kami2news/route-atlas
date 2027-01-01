@@ -53,11 +53,10 @@ class Scenario {
       name: (j['name'] as String?) ?? '',
       mode: mode,
       structure: structure ?? base.structure,
-      stops: [
+      stops: tidy([
         for (final s in (j['stops'] as List).take(maxStops))
-          Stop('${(s as List)[0]}',
-              LatLon((s[1] as num).toDouble(), (s[2] as num).toDouble())),
-      ],
+          _stop(s as List, mode),
+      ]),
       trips: number('trips', base.trips.toDouble(), 1, 1000).round(),
       seats: number('seats', base.seats.toDouble(), 1, 5000).round(),
       fare: number('fare', base.fare, 0, 200000),
@@ -82,9 +81,43 @@ class Scenario {
   }
 
   static const maxStops = 200;
+  static const maxVia = 50; // 1 つの区間に置ける曲がり角
+
+  static LatLon _place(dynamic lat, dynamic lon) {
+    final p = LatLon((lat as num).toDouble(), (lon as num).toDouble());
+    if (p.lat.abs() > 90 || p.lon.abs() > 180) {
+      throw const FormatException('緯度・経度が範囲の外です');
+    }
+    return p;
+  }
+
+  /// [名前, 緯度, 経度, 次の区間の性質（なければ省く）]
+  static Stop _stop(List<dynamic> j, Mode mode) {
+    final more = j.length > 3 && j[3] is Map ? j[3] as Map : const {};
+    final via = more['via'];
+    return Stop('${j[0]}', _place(j[1], j[2]),
+        via: [
+          if (via is List && mode != Mode.air)
+            for (final p in via.take(maxVia)) _place((p as List)[0], p[1]),
+        ],
+        structure: structuresOf(mode).length < 2
+            ? null
+            : structuresOf(mode)
+                .where((s) => s.name == more['structure'])
+                .firstOrNull);
+  }
+
+  /// 終点には次の区間がないので、区間の性質を消しておく。
+  static List<Stop> tidy(List<Stop> stops) => [
+        for (final (i, s) in stops.indexed)
+          i == stops.length - 1 ? Stop(s.name, s.at) : s
+      ];
 
   static List<Structure> structuresOf(Mode mode) => switch (mode) {
-        Mode.rail => const [Structure.lrt, Structure.elevated, Structure.tunnel],
+        Mode.rail => const [
+            Structure.lrt, Structure.elevated, Structure.tunnel,
+            Structure.existing,
+          ],
         Mode.bus => const [Structure.road],
         Mode.air => const [Structure.air],
       };
@@ -132,7 +165,18 @@ class Scenario {
         'mode': mode.name,
         'structure': structure.name,
         'stops': [
-          for (final s in stops) [s.name, _round(s.at.lat), _round(s.at.lon)]
+          for (final s in stops)
+            [
+              s.name, _round(s.at.lat), _round(s.at.lon),
+              if (s.via.isNotEmpty || s.structure != null)
+                {
+                  if (s.via.isNotEmpty)
+                    'via': [
+                      for (final p in s.via) [_round(p.lat), _round(p.lon)]
+                    ],
+                  if (s.structure != null) 'structure': s.structure!.name,
+                },
+            ]
         ],
         'trips': trips,
         'seats': seats,
@@ -162,7 +206,8 @@ String toCsv(List<(Scenario, Result)> items) {
 
   final rows = <List<Object>>[
     ['路線', '番号', '停留所', '緯度', '経度', '乗降（人/日・推計）', '次の停留所まで（km）',
-      '次の区間の人数（人/日・推計）'],
+      '次の区間の人数（人/日・推計）', '次の区間の造り', '次の区間の収入（円/日・推計）',
+      '次の区間の費用（円/日・推計）'],
     for (final (s, r) in items)
       for (var i = 0; i < s.stops.length; i++)
         [
@@ -172,7 +217,9 @@ String toCsv(List<(Scenario, Result)> items) {
           r.stopUse[i].round(),
           if (i < r.sectionKm.length) ...[
             r.sectionKm[i].toStringAsFixed(2), r.sectionRiders[i].round(),
-          ] else ...['', ''],
+            s.service.structureOf(i).label,
+            r.sectionRevenueYen[i].round(), r.sectionCostYen[i].round(),
+          ] else ...['', '', '', '', ''],
         ],
     const [],
     ['路線', '交通機関', '造り', '便数（片道/日）', '定員', '運賃（円）', '運賃（円/km）', '速さ（km/h）',
