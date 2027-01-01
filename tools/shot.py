@@ -2,6 +2,7 @@
 import base64
 import json
 import pathlib
+import re
 import sys
 
 from playwright.sync_api import sync_playwright
@@ -275,7 +276,7 @@ with sync_playwright() as p:
     do("素早く動かしても付いてくる", quick)
 
     def quick_stop():
-        spot = page.get_by_role("button", name="停留所 1 ")
+        spot = page.get_by_role("button", name=re.compile("^停留所 1 "))
         box = spot.bounding_box(timeout=8000)
         x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
         page.mouse.move(x, y)
