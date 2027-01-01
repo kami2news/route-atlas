@@ -383,7 +383,7 @@ export class Town {
         const m = (Math.floor(v * 256) * 256 + Math.floor(u * 256)) * 4;
         if (block[m] > 60 || (pic.wet && pic.wet[m] > 100)) continue;
         // 明るい草地には、まばらに
-        if (hash(i * 5.3 + x, j * 3.7 + y) > (light < 78 ? 0.95 : 0.3)) continue;
+        if (hash(i * 5.3 + x, j * 3.7 + y) > (light < 70 ? 0.95 : light < 95 ? 0.5 : 0.2)) continue;
         const gx = (x + u) / N, gy = (y + v) / N;
         if (this.corridor.blocks(gx, gy, 3)) continue;
         const q = groundRaw(gx, gy);

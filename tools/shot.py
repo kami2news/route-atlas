@@ -426,8 +426,12 @@ with sync_playwright() as p:
             inner = next(f for f in page.frames if "scene" in f.url)
             ask = "[!!scene.ready, scene.minutes, scene.renderer.info.render.triangles, scene.lines.length, scene.tracks.parts.size, scene.town.tiles.size]"
             before = inner.evaluate(ask)
-            page.wait_for_timeout(5000)
-            after = inner.evaluate(ask)
+            # GPU のない所では、1 コマに何秒もかかる
+            for _ in range(20):
+                page.wait_for_timeout(5000)
+                after = inner.evaluate(ask)
+                if after[1] > before[1]:
+                    break
             print("console: 3D", before, after)
             assert after[0] and after[1] > before[1] and after[3] == 6 and after[4] > 0, (before, after)
             for i in range(6):
