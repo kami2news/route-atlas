@@ -47,13 +47,19 @@ class Spot {
 /// 走っている 1 路線。地図の車両と、会社の合計に使う。
 class Operating {
   Operating(this.index, this.line, this.scenario, this.result, this.shapes,
-      this.settled);
+      Company company)
+      : rate = company.ridersRate(line),
+        money = company.moneyOf(line, result);
   final int index; // 会社の中の番号
   final CompanyLine line;
   final Scenario scenario;
   final Result result;
   final List<Shape> shapes; // 区間ごとの道すじ
-  final double settled; // 客の定着の割合
+  final double rate; // 推計のうち、いま実際に乗る割合
+  final (double, double, double) money; // 1 日の収入・費用・補填
+
+  double get riders => result.riders * rate;
+  double get balancePerYear => (money.$1 + money.$3 - money.$2) * 365;
 
   late final _trips = tripsByHour(scenario.mode);
   late final _demand = demandByHour(scenario.mode);
@@ -64,7 +70,7 @@ class Operating {
     final trips = result.timetable.trips * _trips[h];
     if (trips <= 0 || result.sectionRiders.isEmpty) return 0;
     final i = place.floor().clamp(0, result.sectionRiders.length - 1);
-    return result.sectionRiders[i] / 2 * settled * _demand[h] /
+    return result.sectionRiders[i] / 2 * rate * _demand[h] /
         (trips * scenario.seats);
   }
 }
@@ -472,14 +478,21 @@ class AtlasState extends ChangeNotifier {
   }
 
   /// 経営を始める。引いてある路線は、まだ着工していない計画として持ち越す。
-  void startManaging({required double cash, required double publicShare}) {
+  void startManaging(
+      {required double cash,
+      required double publicShare,
+      Difficulty difficulty = Difficulty.normal,
+      int? seed}) {
     final lines = [
       for (final l in company.lines) CompanyLine(draft: l.draft),
     ];
     _take(
         Company(
             name: company.name, managed: true, cash: cash,
-            publicShare: publicShare, lines: lines),
+            publicShare: publicShare, lines: lines,
+            difficulty: difficulty, startCash: cash,
+            seed: seed ?? DateTime.now().millisecondsSinceEpoch % 1000000)
+            .identified(),
         current);
     _write();
     notifyListeners();
@@ -503,6 +516,7 @@ class AtlasState extends ChangeNotifier {
   void build() {
     final q = quote;
     if (q == null) return;
+    if (!company.canPay(q.total) || cutsPromise) return;
     company = company.build(current, q);
     _undo.clear();
     _redo.clear();
@@ -517,10 +531,32 @@ class AtlasState extends ChangeNotifier {
     if (open != null) edit(open);
   }
 
+  /// 支援を受けている間に、約束した便数より減らそうとしているか。
+  bool get cutsPromise {
+    final l = company.lines[current];
+    return company.hasSupport(l) && _now.trips < l.support!.trips;
+  }
+
+  void talk(int i, SupportKind kind) {
+    company = company.talk(i, kind);
+    _write();
+    notifyListeners();
+  }
+
+  void resolve(int choice) {
+    company = company.resolve(choice);
+    _write();
+    notifyListeners();
+  }
+
+  /// 選ぶ出来事が起きたら、そこで止まる。
   void advance(int months) {
     if (!company.managed) return;
-    for (var k = 0; k < months; k++) {
+    for (var k = 0;
+        k < months && company.pending == null && !company.bankrupt;
+        k++) {
       _operating = null; // この月に開業した路線を数え直す
+      _linkedResults.clear();
       final by = {for (final o in operating) o.index: o.result};
       company = company.advance(
           [for (var i = 0; i < company.lines.length; i++) by[i]]);
@@ -534,6 +570,7 @@ class AtlasState extends ChangeNotifier {
   @override
   void notifyListeners() {
     _operating = null;
+    _linkedResults.clear();
     super.notifyListeners();
   }
 
@@ -548,7 +585,7 @@ class AtlasState extends ChangeNotifier {
                     for (final (k, p) in pathsOf(s).indexed)
                       Shape(p?.points ?? [s.stops[k].at, s.stops[k + 1].at])
                   ],
-                  company.settled(l)),
+                  company),
       ];
 
   /// [index] 番の路線から見た、自分のほかの鉄道の駅。走っている路線だけを数える。
@@ -817,9 +854,41 @@ class AtlasState extends ChangeNotifier {
   /// [as] は、会社の何番の路線とみなすか。渡すと、自分のほかの路線とのつながりを数える。
   Result? resultOf(Scenario s, {int? as}) {
     if (s.stops.length < 2) return null;
-    final linked =
-        as == null || s.mode != Mode.rail ? const <OwnStation>[] : _linked(as);
-    final site = _siteOf(s, linked);
+    if (as == null) return _run(s, _siteOf(s));
+    return _linkedResults['$as/${s.toLink()}'] ??= _run(s, _siteFor(s, as));
+  }
+
+  // 自分のほかの路線とのつながりを数えた結果。会社が変わるたびに捨てる
+  final _linkedResults = <String, Result>{};
+
+  /// [index] 番の路線の場所の計算に、自分の鉄道の駅とのつながりと、乗り継ぎを入れる。
+  Site _siteFor(Scenario s, int index) {
+    final site = _siteOf(s, s.mode == Mode.rail ? _linked(index) : const []);
+    final others = [
+      for (final (i, l) in company.lines.indexed)
+        if (i != index && company.runs(l))
+          if (company.running(l) case final o? when o.mode != s.mode)
+            StopUse(
+                o.mode, [for (final p in o.stops) p.at],
+                [
+                  for (final u in _run(o, _siteOf(o)).stopUse)
+                    u * company.ridersRate(l)
+                ]),
+    ];
+    if (others.isEmpty) return site;
+    final at = [for (final p in s.stops) p.at];
+    final use = _run(s, site).stopUse;
+    final gains = [
+      for (final g in transferGains(StopUse(s.mode, at, use), others,
+          (at, km) => data.stationNear(at, km) != null))
+        g.roundToDouble()
+    ];
+    if (gains.every((g) => g == 0)) return site;
+    return _sites['${_siteIds[site]}+${gains.join(',')}'] ??=
+        site.withGains(gains, use);
+  }
+
+  Result _run(Scenario s, Site site) {
     if (_results.length > 600) _results.clear();
     if (_tables.length > 300) _tables.clear();
     final id = _siteIds[site] ??= _nextSite++;
@@ -870,7 +939,7 @@ class AtlasState extends ChangeNotifier {
   /// 停留所の組ごとの 1 日の乗車人数（両方向の合計）。
   List<List<double>> pairsOf(Scenario s, Result r) =>
       pairRiders(
-          _siteOf(s, s.mode == Mode.rail ? _linked(current) : const []),
+          _siteFor(s, current),
           s.service, r);
 
   /// もとにした実在の路線。駅を動かしていなければ、実績と比べられる。

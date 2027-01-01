@@ -172,6 +172,22 @@ class Site {
           ].fold(0.0, (a, b) => a + b)
       ];
 
+  /// 乗り継ぎで、停留所の乗り降りが [use] から [gain] だけ増えたとき。
+  /// 増えた人も、ほかの人と同じ割合で行き先を選ぶ。1 か所で 2 倍までにする。
+  Site withGains(List<double> gain, List<double> use) {
+    final more = [
+      for (final (i, g) in gain.indexed)
+        use[i] <= 0 ? 0.0 : math.min(1.0, g / use[i])
+    ];
+    return Site(parallel: parallel, typical: [
+      for (var i = 0; i < typical.length; i++)
+        [
+          for (var j = 0; j < typical.length; j++)
+            typical[i][j] * (1 + more[i] + more[j])
+        ]
+    ]);
+  }
+
   final List<List<double>> typical; // ふつうの運行での移動（人 / 日）
   final List<Set<String>> parallel; // 停留所の近くを通る今の鉄道
 }

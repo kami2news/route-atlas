@@ -6,6 +6,11 @@ import 'package:test/test.dart';
 
 import 'helper.dart';
 
+/// 出来事が起きなかったものとして進める。出来事は fortune_test で確かめる。
+Company calm(Company c, List<Result?> results) => c
+    .advance(results)
+    .copyWith(pending: () => null, effects: const []);
+
 void main() {
   final model = load();
   // 大阪から天王寺（縦）と、本町で交わる横の線
@@ -60,7 +65,7 @@ void main() {
     expect(c.cash, closeTo(1e12 - q.total, 1));
     for (var k = 0; k < q.months; k++) {
       expect(c.runs(c.lines[0]), isFalse);
-      c = c.advance([r]);
+      c = calm(c, [r]);
       expect(c.history.last.revenue, 0);
     }
     expect(c.runs(c.lines[0]), isTrue);
@@ -69,7 +74,7 @@ void main() {
         closeTo(r.revenueYen * 0.6 * 365 / 12, 1));
     var later = first;
     for (var k = 0; k < 120; k++) {
-      later = later.advance([r]);
+      later = calm(later, [r]);
     }
     expect(later.history.last.revenue,
         closeTo(r.revenueYen * 365 / 12, r.revenueYen * 0.2));
@@ -146,7 +151,7 @@ void main() {
     final r = run(c.lines[0].draft);
     c = c.build(0, quoteFor(c, c.lines[0], r, null));
     for (var k = 0; k < 1000; k++) {
-      c = c.advance([r]);
+      c = calm(c, [r]);
     }
     expect(c.history.length, Company.maxHistory);
     expect(c.cash.isFinite, isTrue);

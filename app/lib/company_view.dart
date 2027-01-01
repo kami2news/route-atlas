@@ -20,13 +20,10 @@ class CompanyHeadline extends StatelessWidget {
     final co = state.company;
     final small = Km1Text.caption1.copyWith(color: c.inkSecondary);
     final riders = state.operating
-        .fold(0.0, (a, o) => a + o.result.riders * o.settled);
-    final balance = state.operating.fold(
-        0.0,
-        (a, o) =>
-            a +
-            (o.result.revenueYen * o.settled - o.result.operatingCostYen) *
-                365);
+        .fold(0.0, (a, o) => a + o.riders);
+    final balance =
+        state.operating.fold(0.0, (a, o) => a + o.balancePerYear);
+    final stuck = co.pending != null || co.bankrupt;
     Widget fact(String label, String value, {bool alarm = false}) => Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -81,11 +78,14 @@ class CompanyHeadline extends StatelessWidget {
                 Text('${co.year} 年 ${co.monthOfYear} 月',
                     style: Km1Text.body1Strong.copyWith(color: c.ink)),
                 FilledButton(
-                    onPressed: () => state.advance(1),
+                    onPressed: stuck ? null : () => state.advance(1),
                     child: const Text('1 か月進める')),
                 OutlinedButton(
-                    onPressed: () => state.advance(12),
+                    onPressed: stuck ? null : () => state.advance(12),
                     child: const Text('1 年進める')),
+                if (stuck)
+                  Text(co.bankrupt ? '倒産しました' : '出来事への対応を選んでください',
+                      style: small.copyWith(color: c.dangerInk)),
               ]),
         ),
       const SizedBox(height: Km1Space.sm),
@@ -129,10 +129,10 @@ class _CompanyPageState extends State<CompanyPage> {
   }
 
   Future<void> _manage() async {
-    final picked = await showKm1BottomSheet<(double, double)>(
+    final picked = await showKm1BottomSheet<(double, double, Difficulty)>(
         context: context, title: '経営を始める', builder: (_) => const _StartForm());
     if (picked == null) return;
-    state.startManaging(cash: picked.$1, publicShare: picked.$2);
+    state.startManaging(cash: picked.$1, publicShare: picked.$2, difficulty: picked.$3);
   }
 
   Future<void> _free() async {
@@ -158,6 +158,7 @@ class _CompanyPageState extends State<CompanyPage> {
         Km1Alert(status: Km1AlertStatus.warning, title: state.companyError!),
         const SizedBox(height: Km1Space.lg),
       ],
+      if (co.managed) ..._news(context),
       Km1ListSectionHeader(
           title: '路線（1 日の乗車と、1 年の収支）', count: co.lines.length),
       for (final (i, l) in co.lines.indexed)
@@ -173,7 +174,7 @@ class _CompanyPageState extends State<CompanyPage> {
           description: _status(i, l, by[i]),
           meta: by[i] == null
               ? null
-              : '${comma(by[i]!.result.riders * by[i]!.settled)}$nbsp人',
+              : '${comma(by[i]!.riders)}$nbsp人',
           onTap: () {
             state.select(i);
             _later();
@@ -231,6 +232,9 @@ class _CompanyPageState extends State<CompanyPage> {
         const PanelHeading('決算'),
         ..._accounts(context),
         gap,
+        const PanelHeading('自治体の支援'),
+        ..._supports(context, by),
+        gap,
         const PanelHeading('目標'),
         for (final (text, done) in goalsOf(state, transfers))
           Semantics(
@@ -250,7 +254,9 @@ class _CompanyPageState extends State<CompanyPage> {
       if (co.managed) ...[
         Text(
             '建設費のうち、国や自治体が持つ割合は ${(co.publicShare * 100).round()} % です。'
-            '借り入れには年 1.5 % の利子がかかります。',
+            '難しさは「${co.difficulty.label}」で、'
+            '借り入れには年 ${(co.difficulty.interest * 100).toStringAsFixed(1)} % の利子がかかります。'
+            '借りられるのは ${yenText(co.creditLimit)} までです。',
             style: Km1Text.body1.copyWith(color: c.inkSecondary)),
         const SizedBox(height: Km1Space.sm),
         Align(
@@ -281,22 +287,157 @@ class _CompanyPageState extends State<CompanyPage> {
     if (s.stops.length < 2) return '${s.mode.label}・まだ引いていません';
     if (co.managed && l.open == null) return '$what・着工前';
     if (o == null) return '$what・工事中、あと ${l.readyMonth - co.month} か月';
-    final y =
-        (o.result.revenueYen * o.settled - o.result.operatingCostYen) * 365;
-    return '$what・年 ${yenText(y)}'
+    return '$what・年 ${yenText(o.balancePerYear)}'
+        '${co.hasSupport(l) ? '・${l.support!.kind.label}' : ''}'
         '${co.managed && l.changed ? '・未反映の変更あり' : ''}';
   }
 
-  /// 鉄道どうしのつながりで増えた人数。
+  /// つながりで増えた人数。
   String _linkText(Map<int, Operating> by) {
-    var gain = 0.0;
+    final gain = {for (final m in Mode.values) m: 0.0};
     for (final o in by.values) {
-      if (o.scenario.mode != Mode.rail) continue;
-      gain += o.result.riders - state.resultOf(o.scenario)!.riders;
+      gain.update(
+          o.scenario.mode,
+          (v) =>
+              v +
+              (o.result.riders - state.resultOf(o.scenario)!.riders) * o.rate);
     }
-    return '鉄道どうしは、近くに駅があるほど乗る人が増えます。'
-        'いまの会社では、つながりで 1 日 ${comma(gain)}$nbsp人増えています。'
-        'バスと航空の乗り継ぎは、人数にはまだ反映していません。';
+    return 'つながりで増えた人は、1 日に'
+        '${[for (final m in Mode.values) '${m.label} ${comma(gain[m]!)}$nbsp人'].join('、')}です。'
+        '鉄道の駅を使う人の 8 %、空港を使う人の 50 % が乗り継ぐとして数え、'
+        '今ある駅が近くにない所ほど、増える割合を大きくしています。';
+  }
+
+  String _when(int month) {
+    final at = Company(month: month);
+    return '${at.year} 年 ${at.monthOfYear} 月';
+  }
+
+  /// 選ぶ出来事、借り入れの警告、これまでの知らせ。
+  List<Widget> _news(BuildContext context) {
+    final c = context.km1;
+    final co = state.company;
+    final e = co.pending;
+    const space = SizedBox(height: Km1Space.lg);
+    return [
+      if (co.bankrupt) ...[
+        const Km1Alert(
+            status: Km1AlertStatus.danger,
+            title: '会社が倒産しました',
+            body: '借り入れが上限を超えたまま 1 年たちました。'
+                '「自由に引くモードに戻す」を押すと、路線を残してやり直せます。'),
+        space,
+      ] else if (co.strained > 0) ...[
+        Km1Alert(
+            status: Km1AlertStatus.warning,
+            title: '借り入れが上限を超えています',
+            body: 'あと ${Company.strainLimit - co.strained} か月のうちに '
+                '${yenText(co.creditLimit)} 以下に減らさないと、倒産します。'),
+        space,
+      ],
+      if (e != null) ...[
+        Semantics(
+          liveRegion: true,
+          child: Container(
+            padding: const EdgeInsets.all(Km1Space.lg),
+            decoration: BoxDecoration(
+                border: Border.all(color: c.brandStroke, width: 2),
+                borderRadius: BorderRadius.circular(Km1Radius.md)),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(e.kind.title,
+                  style: Km1Text.body1Strong.copyWith(color: c.ink)),
+              const SizedBox(height: Km1Space.xs),
+              Text(co.describe(e), style: Km1Text.body1.copyWith(color: c.ink)),
+              const SizedBox(height: Km1Space.md),
+              Wrap(spacing: Km1Space.sm, runSpacing: Km1Space.sm, children: [
+                FilledButton(
+                    onPressed: () => state.resolve(0),
+                    child: Text('${e.kind.choices[0]}'
+                        '${e.amount > 0 ? '（${yenText(e.amount)}）' : ''}')),
+                OutlinedButton(
+                    onPressed: () => state.resolve(1),
+                    child: Text(e.kind.choices[1])),
+              ]),
+            ]),
+          ),
+        ),
+        space,
+      ],
+      if (co.news.isNotEmpty) ...[
+        const PanelHeading('知らせ'),
+        for (final (month, text) in co.news.reversed.take(4))
+          Padding(
+            padding: const EdgeInsets.only(bottom: Km1Space.sm),
+            child: Text.rich(TextSpan(children: [
+              TextSpan(
+                  text: '${_when(month)}　',
+                  style: Km1Text.caption1.copyWith(color: c.inkSecondary)),
+              TextSpan(
+                  text: text, style: Km1Text.body1.copyWith(color: c.ink)),
+            ])),
+          ),
+        for (final e in co.effects)
+          if (e.until > co.month)
+            PanelFact(
+                e.label,
+                [
+                  if (e.riders != 1) '客 ${_percent(e.riders)}',
+                  if (e.cost != 1) '費用 ${_percent(e.cost)}',
+                ].join('、'),
+                note: 'あと ${e.until - co.month} か月'),
+        const SizedBox(height: Km1Space.lg),
+      ],
+    ];
+  }
+
+  String _percent(double rate) =>
+      '${rate > 1 ? '+' : '−'}${((rate - 1).abs() * 100).round()} %';
+
+  List<Widget> _supports(BuildContext context, Map<int, Operating> by) {
+    final c = context.km1;
+    final co = state.company;
+    final quiet = Km1Text.body1.copyWith(color: c.inkSecondary);
+    final rows = <Widget>[];
+    for (final (i, l) in co.lines.indexed) {
+      final o = by[i];
+      if (o == null) continue;
+      final (kinds, why) = co.offersFor(l, o.result);
+      final name = lineName(l.draft, i);
+      if (co.hasSupport(l)) {
+        rows.add(PanelFact(name, l.support!.kind.label,
+            note: 'あと ${l.support!.until - co.month} か月。'
+                '便数は ${l.support!.trips} 本より減らせません'));
+      } else if (l.talk case (final kind, final at)) {
+        rows.add(PanelFact(name, '協議中',
+            note: '${kind.label}。あと ${at - co.month} か月で決まります'));
+      } else if (kinds.isNotEmpty) {
+        rows.addAll([
+          PanelFact(name, '年 ${yenText(o.balancePerYear)}',
+              note: '協議に $talkMonths か月かかり、決まると便数を減らせなくなります'),
+          for (final k in kinds)
+            Padding(
+              padding: const EdgeInsets.only(bottom: Km1Space.sm),
+              child: Row(children: [
+                Expanded(child: Text(k.body, style: quiet)),
+                const SizedBox(width: Km1Space.sm),
+                OutlinedButton(
+                    onPressed: () => state.talk(i, k),
+                    child: Text('${k.label}を相談')),
+              ]),
+            ),
+        ]);
+      } else if (o.balancePerYear < 0 && why != null) {
+        rows.add(PanelFact(name, '年 ${yenText(o.balancePerYear)}', note: why));
+      }
+    }
+    if (rows.isNotEmpty) return rows;
+    return [
+      Text(
+          '赤字の路線が出ると、ここから自治体に相談できます。'
+          '鉄道は輸送密度が 1 日 4,000 人より少ない路線、バスは赤字の路線が対象です。',
+          style: quiet),
+    ];
   }
 
   List<Widget> _accounts(BuildContext context) {
@@ -320,7 +461,11 @@ class _CompanyPageState extends State<CompanyPage> {
       PanelFact('先月の損益', yenText(last.profit)),
       PanelFact('$label の収入', yenText(sum((h) => h.revenue))),
       PanelFact('$label の走らせる費用', yenText(sum((h) => h.operating))),
+      if (sum((h) => h.support) > 0)
+        PanelFact('$label の補填', yenText(sum((h) => h.support))),
       PanelFact('$label の利子', yenText(sum((h) => h.interest))),
+      if (sum((h) => h.special) > 0)
+        PanelFact('$label に出来事で払った額', yenText(sum((h) => h.special))),
       PanelFact('$label の損益', yenText(sum((h) => h.profit)),
           note: '建設費と車両の代金を除く'),
       PanelFact('$label に払った建設費と車両の代金',
@@ -335,7 +480,7 @@ List<(String, bool)> goalsOf(AtlasState state, List<Transfer> transfers) {
   final on = state.operating;
   final log = co.history;
   final year = log.length >= 12 ? log.sublist(log.length - 12) : null;
-  final riders = on.fold(0.0, (a, o) => a + o.result.riders * o.settled);
+  final riders = on.fold(0.0, (a, o) => a + o.riders);
   // 乗り継ぎでつながっている路線のまとまり
   var groups = [for (final o in on) {o.index}];
   for (final t in transfers) {
@@ -374,18 +519,19 @@ class _StartForm extends StatefulWidget {
 
 class _StartFormState extends State<_StartForm> {
   var _cash = 3000, _share = 33;
+  var _level = Difficulty.normal;
 
   @override
   Widget build(BuildContext context) {
-    Widget pick(String label, int value, List<(int, String)> options,
-            ValueChanged<int> run) =>
+    Widget pick<T>(String label, T value, List<(T, String)> options,
+            ValueChanged<T> run) =>
         Km1Field(
           label: label,
           child: Align(
             alignment: Alignment.centerLeft,
             child: Theme(
               data: Theme.of(context).copyWith(hoverColor: Colors.transparent),
-              child: Km1Segmented<int>(
+              child: Km1Segmented<T>(
                 label: label,
                 value: value,
                 options: [
@@ -404,6 +550,22 @@ class _StartFormState extends State<_StartForm> {
       pick('建設費のうち、国や自治体が持つ割合', _share, const [
         (0, 'なし'), (33, '3 分の 1'), (67, '3 分の 2'),
       ], (v) => setState(() => _share = v)),
+      const SizedBox(height: Km1Space.lg),
+      pick('難しさ', _level, [
+        for (final d in Difficulty.values) (d, d.label)
+      ], (v) => setState(() => _level = v)),
+      const SizedBox(height: Km1Space.sm),
+      Text(
+          switch (_level) {
+            Difficulty.easy => '推計どおりに客が乗ります。出来事は少なめです。',
+            Difficulty.normal => '鉄道の客は推計の 82 % です。'
+                '2001 年より後に開業した 16 路線の、真ん中の実績に合わせました。',
+            Difficulty.hard => '鉄道の客は推計の 55 % です。'
+                '同じ 16 路線の、下から 3 分の 1 の実績です。'
+                '利子が高く、あまり借りられず、出来事も多くなります。',
+          },
+          style:
+              Km1Text.caption1.copyWith(color: context.km1.inkSecondary)),
       const SizedBox(height: Km1Space.md),
       Text('100 億円なら、バスか短い路面電車から始まります。地下鉄は 1 km に約 221 億円かかります。',
           style:
@@ -414,7 +576,8 @@ class _StartFormState extends State<_StartForm> {
         child: FilledButton(
             onPressed: () => Navigator.of(context).pop((
                   _cash * 1e8,
-                  switch (_share) { 33 => 1 / 3, 67 => 2 / 3, _ => 0.0 }
+                  switch (_share) { 33 => 1 / 3, 67 => 2 / 3, _ => 0.0 },
+                  _level,
                 )),
             child: const Text('この条件で始める')),
       ),
@@ -467,7 +630,8 @@ class BuildBar extends StatelessWidget {
       if (line.open == null) '工期 ${q.months} か月',
     ];
     final idle = line.open != null && !line.changed;
-    final short = q.total > co.cash;
+    final short = q.total > math.max(0, co.cash);
+    final payable = co.canPay(q.total);
     return Container(
       margin: const EdgeInsets.only(bottom: Km1Space.xs),
       padding: const EdgeInsets.all(Km1Space.sm),
@@ -482,13 +646,25 @@ class BuildBar extends StatelessWidget {
                 : '${line.open == null ? state1 : '$state1・変更は未反映'}。${parts.join('、')}',
             style: Km1Text.caption1.copyWith(color: c.ink)),
         if (!idle) ...[
-          if (short)
-            Text('資金 ${yenText(co.cash)} を超える分は、借り入れになります。',
+          if (short && payable)
+            Text('資金 ${yenText(math.max(0, co.cash))} を超える分は、借り入れになります。',
+                style: Km1Text.caption1.copyWith(color: c.dangerInk)),
+          if (!payable)
+            Text(
+                '借りられるのは ${yenText(co.creditLimit)} までです。'
+                '短くするか、もうけが出てからにしてください。',
+                style: Km1Text.caption1.copyWith(color: c.dangerInk)),
+          if (state.cutsPromise)
+            Text(
+                '支援を受けている間は、1 日 ${line.support!.trips} 本より減らせません。',
                 style: Km1Text.caption1.copyWith(color: c.dangerInk)),
           const SizedBox(height: Km1Space.xs),
           Wrap(spacing: Km1Space.sm, runSpacing: Km1Space.xs, children: [
             FilledButton(
-                onPressed: state.build,
+                onPressed:
+                    payable && !state.cutsPromise && !co.bankrupt
+                        ? state.build
+                        : null,
                 child: Text(
                     '${yenText(q.total)}で${line.open == null ? '着工する' : '反映する'}')),
             if (line.open != null)
