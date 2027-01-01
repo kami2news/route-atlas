@@ -21,7 +21,7 @@ function window(m, s, x0, x1, z0, z1) {
   // 奥の車内。夜だけ明るい
   panel(m, s, x0 + 0.04, x1 - 0.04, z0 + 0.1, z1 - 0.04, P.cabin.lit, 0.018);
 }
-P.cabin.lit = color([0.06, 0.064, 0.066], 0.07, 0.15, -19);
+P.cabin.lit = color([0.066, 0.062, 0.054], 0.07, 0.15, -9);
 
 function bogie(m, x) {
   for (const s of [-1, 1]) {

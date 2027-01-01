@@ -33,6 +33,7 @@ function material(map, water, plain) {
       if (plain < 0.5) {
         // 写真は暗く青いので持ち上げ、近くは細かい粒を足してぼけを隠す
         vec3 k = pow(diffuseColor.rgb, vec3(0.86)) * vec3(1.1, 1.06, 0.98);
+        k *= 1.0 / (1.0 + 1.5 * max(0.0, dot(k, vec3(0.3, 0.59, 0.11)) - 0.12)); // 白い地面が飛ばないようにする
         float speck = gn(gp.xz * 1.7) * 0.5 + gn(gp.xz * 6.3) * 0.3 + gn(gp.xz * 0.21) * 0.35;
         diffuseColor.rgb = k * mix(1.0, 0.62 + 0.68 * speck, near);
       }

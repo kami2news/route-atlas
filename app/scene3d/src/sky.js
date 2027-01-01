@@ -97,7 +97,7 @@ export class Sky {
     this.fill.intensity = mix(0.35, 1.8, day);
     this.scene.fog.color.copy(blend(u.low.value, u.top.value, 0.12));
     this.scene.fog.density = far;
-    this.exposure = mix(1.5, 0.86, day);
+    this.exposure = mix(1.5, 0.86, day) - 0.1 * smooth(25, 60, deg);
     // 映り込みは、明るさが変わったときだけ作り直す
     if (Math.abs(minutes - this.made) > 8 || this.month !== month) {
       this.made = minutes;
