@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'assumptions.dart';
 import 'demand.dart';
 import 'geo.dart';
+import 'rail_demand.dart' show OwnStation;
 import 'timetable.dart';
 
 /// 停留所。[via] と [structure] は、ここから次の停留所までの区間の性質。
