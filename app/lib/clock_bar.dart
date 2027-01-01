@@ -23,9 +23,9 @@ class _ClockBarState extends State<ClockBar>
   Clock get clock => widget.state.clock;
 
   void _onTick(Duration now) {
-    // 裏に回っていた間の分を、一度に進めない
+    // 裏に回っていた間の分は、一度に進めない。描くのが遅いだけなら、時計は遅らせない
     final seconds =
-        ((now - _last).inMicroseconds / 1e6).clamp(0.0, 0.1).toDouble();
+        ((now - _last).inMicroseconds / 1e6).clamp(0.0, 0.5).toDouble();
     _last = now;
     clock.tick(seconds);
   }
@@ -57,6 +57,9 @@ class _ClockBarState extends State<ClockBar>
         listenable: clock,
         builder: (context, _) {
           final count = runningAt(lines, clock.minutes).length;
+          final packed = runningAt(lines, clock.minutes)
+              .where((v) => v.$1.loadAt(clock.minutes, v.$3) > 1)
+              .length;
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: Km1Space.xs),
             child: Row(children: [
@@ -68,7 +71,7 @@ class _ClockBarState extends State<ClockBar>
                     inherit: true),
               ),
               SizedBox(
-                width: 84,
+                width: 96,
                 child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -80,7 +83,12 @@ class _ClockBarState extends State<ClockBar>
                               fontFeatures: const [
                                 FontFeature.tabularFigures()
                               ])),
-                      Text(lines.isEmpty ? '路線なし' : '$count$nbsp本が走行中',
+                      Text(
+                          lines.isEmpty
+                              ? '路線なし'
+                              : packed > 0
+                                  ? '$count$nbsp本・満員 $packed'
+                                  : '$count$nbsp本が走行中',
                           maxLines: 1,
                           style: Km1Text.caption1
                               .copyWith(color: c.inkSecondary)),

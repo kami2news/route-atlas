@@ -849,15 +849,11 @@ class VehiclePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final view = (Offset.zero & size).inflate(20);
+    // 同じ色の線に埋もれないように、白い車体を路線の色で囲む
+    final body = Paint()..color = const Color(0xFFFFFFFF);
     final edge = Paint()
-      ..color = const Color(0xFFFFFFFF)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-    final full = Paint()
-      ..color = const Color(0xFF1B1F27)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3;
-    final body = Paint();
+      ..strokeWidth = 2;
     for (final (o, r, place) in runningAt(lines, clock.minutes)) {
       final i = place.floor().clamp(0, o.shapes.length - 1);
       final part = place - i;
@@ -873,14 +869,17 @@ class VehiclePainter extends CustomPainter {
         ..rotate(r.down ? turn : turn + math.pi)
         // 左側を走る。上りと下りが重ならない
         ..translate(0, -5);
-      body.color = lineColor(o.index);
+      // 満員を超えている便は、車体も塗りつぶす
+      final packed = o.loadAt(clock.minutes, place) > 1;
+      edge.color = packed ? const Color(0xFF1B1F27) : lineColor(o.index);
+      body.color = packed ? lineColor(o.index) : const Color(0xFFFFFFFF);
       final shape = switch (o.scenario.mode) {
         Mode.rail => Path()
           ..addRRect(RRect.fromRectAndRadius(
               Rect.fromCenter(
                   center: Offset.zero,
                   width: r.express ? 18 : 13,
-                  height: 7),
+                  height: 8),
               const Radius.circular(2))),
         Mode.bus => Path()
           ..addRect(Rect.fromCenter(center: Offset.zero, width: 8, height: 8)),
@@ -891,8 +890,6 @@ class VehiclePainter extends CustomPainter {
           ..lineTo(-7, -7)
           ..close(),
       };
-      // 満員を超えている便は、黒い枠で太く囲む
-      if (o.loadAt(clock.minutes, place) > 1) canvas.drawPath(shape, full);
       canvas
         ..drawPath(shape, body)
         ..drawPath(shape, edge)
