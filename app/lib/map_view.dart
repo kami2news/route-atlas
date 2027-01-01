@@ -367,18 +367,23 @@ List<Polyline<Object>> _lineOf(
     List<ll.LatLng> points, Structure structure, double width) {
   const brand = Color(0xFF10218B), paper = Color(0xFFFFFFFF);
   Polyline<Object> line(Color color, double width,
-          {double border = 0, StrokePattern pattern = const StrokePattern.solid()}) =>
+          {double border = 0,
+          StrokePattern pattern = const StrokePattern.solid()}) =>
       Polyline(
           points: points,
           color: color,
           borderColor: paper,
           borderStrokeWidth: border,
           strokeWidth: width,
+          // 破線の端を丸めると、太い線で切れ目が埋まる
+          strokeCap: pattern == const StrokePattern.solid()
+              ? StrokeCap.round
+              : StrokeCap.butt,
           pattern: pattern);
   return switch (structure) {
     Structure.tunnel => [
         line(const Color(0xFFB8BFE4), width, border: 2),
-        line(brand, width, pattern: StrokePattern.dashed(segments: const [14, 9])),
+        line(brand, width, pattern: StrokePattern.dashed(segments: const [16, 8])),
       ],
     Structure.existing => [
         line(brand, width, border: 2),
