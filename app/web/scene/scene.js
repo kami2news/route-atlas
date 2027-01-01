@@ -457,7 +457,7 @@ class Vehicles {
     // 地下や建物の陰にいる車両を、透かして見せる
     gl.depthFunc(gl.GREATER);
     gl.depthMask(false);
-    gl.uniform1f(this.alpha, 0.3);
+    gl.uniform1f(this.alpha, 0.5);
     this._draw(names);
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(true);

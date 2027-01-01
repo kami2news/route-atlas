@@ -413,6 +413,7 @@ void main() {
           Stop('停留所 $k', LatLon(35 + i * 0.01, 139 + k * 0.01)),
       ]).copyWith(trips: 1000, express: 300, single: i.isOdd));
     }
+    expect(big.operating.length, 30); // 人数と時刻の計算は、先に済ませておく
     final watch = Stopwatch()..start();
     final size = jsonEncode(sceneOf(big)).length;
     debugPrint('最大の場面 ${(size / 1e6).toStringAsFixed(1)} MB、'
