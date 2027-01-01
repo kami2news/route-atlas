@@ -257,6 +257,38 @@ with sync_playwright() as p:
     def bends(n):
         assert count("button", "の先の曲がり角") == n, count("button", "の先の曲がり角")
     do("曲がり角が 2 つある", lambda: bends(2))
+    def quick():
+        # 1 回の描き直しの間に何度も動いても、離した場所に四角が来る
+        spot = page.get_by_role("button", name="の先の曲がり角 2")
+        for dx, dy in ((120, 90), (-160, -60), (40, -30)):
+            box = spot.bounding_box(timeout=8000)
+            x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x + dx, y + dy, steps=40)
+            page.mouse.up()
+            page.wait_for_timeout(1200)
+            box = spot.bounding_box(timeout=8000)
+            gap = (box["x"] + box["width"] / 2 - x - dx,
+                   box["y"] + box["height"] / 2 - y - dy)
+            assert max(map(abs, gap)) < 4, gap
+    do("素早く動かしても付いてくる", quick)
+
+    def quick_stop():
+        spot = page.get_by_role("button", name="停留所 1 ")
+        box = spot.bounding_box(timeout=8000)
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x - 60, y + 150, steps=40)
+        page.mouse.up()
+        page.wait_for_timeout(1200)
+        box = spot.bounding_box(timeout=8000)
+        # 24 px 以内の駅には吸い付く
+        gap = (box["x"] + box["width"] / 2 - x + 60,
+               box["y"] + box["height"] / 2 - y - 150)
+        assert max(map(abs, gap)) < 26, gap
+    do("停留所も付いてくる", quick_stop)
     do("曲がり角を押す", lambda: center(
         page.get_by_role("button", name="の先の曲がり角 2")))
     shot("bend-sheet")

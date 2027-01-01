@@ -242,7 +242,9 @@ class _AtlasMapState extends State<AtlasMap> {
                 ? state.press(
                     fromMap(at), _snapKm(widget.controller.camera), h.section)
                 : widget.onBend(h.section, h.index),
-            onDrag: (d) => setState(() => _bend = d),
+            // 描き直す前に何度も届くことがあるので、いつも最新の位置に足す
+            onDrag: (h, home, delta) => setState(() => _bend = _BendDrag(
+                h, (_bend?.handle == h ? _bend!.at : home) + delta)),
             onDrop: _dropBend,
             onCancel: () => setState(() => _bend = null),
           ),
@@ -428,7 +430,7 @@ class _BendLayer extends StatelessWidget {
   final AtlasState state;
   final _BendDrag? drag;
   final void Function(BendHandle, ll.LatLng) onTap;
-  final ValueChanged<_BendDrag> onDrag;
+  final void Function(BendHandle, Offset home, Offset delta) onDrag;
   final VoidCallback onDrop, onCancel;
 
   static const _room = 90.0; // 辺が画面上でこれより短ければ、真ん中の印は出さない
@@ -489,9 +491,9 @@ class _BendLayer extends StatelessWidget {
       dragStartBehavior: DragStartBehavior.down,
       onTap: () => onTap(h, home),
       onPanStart: (_) =>
-          onDrag(_BendDrag(h, camera.latLngToScreenOffset(home))),
-      onPanUpdate: (d) => onDrag(_BendDrag(
-          h, (drag?.at ?? camera.latLngToScreenOffset(home)) + d.delta)),
+          onDrag(h, camera.latLngToScreenOffset(home), Offset.zero),
+      onPanUpdate: (d) =>
+          onDrag(h, camera.latLngToScreenOffset(home), d.delta),
       onPanCancel: onCancel,
       onPanEnd: (_) => onDrop(),
       child: Center(
