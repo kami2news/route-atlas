@@ -1437,7 +1437,16 @@ body{margin:0;min-height:100vh;background:var(--surface);color:var(--ink)}
   /* 設計メモ: 主役 = 走る車両。操作は上下の端に寄せ、地図を広く残す */
   html, body { height: 100%; margin: 0; overflow: hidden; }
   .stage { position: fixed; inset: 0; display: flex; flex-direction: column; }
-  #map { flex: 1; min-height: 0; background: #8fa596; }
+  .stage > .view { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+  #map { position: absolute; inset: 0; }
+  #map canvas { display: block; touch-action: none; cursor: grab; }
+  #map canvas:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -4px; }
+  #signs { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  .credit, .note { position: absolute; bottom: var(--space-sm); padding: 0 var(--space-sm); background: var(--surface); color: var(--ink-secondary);
+                   border-radius: var(--radius-md); font: 400 12px/20px var(--font-sans); }
+  .credit { right: var(--space-sm); max-width: 70%; }
+  .credit a { color: inherit; }
+  .note { left: var(--space-sm); }
   .bar { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-md);
          padding: var(--space-sm) var(--space-md); background: var(--surface); color: var(--ink); }
   .bar--top { border-bottom: 1px solid var(--stroke-strong); }
@@ -1451,28 +1460,33 @@ body{margin:0;min-height:100vh;background:var(--surface);color:var(--ink)}
   .run { display: flex; align-items: center; gap: var(--space-xs); flex: 1 1 320px; min-width: 0; }
   .over { position: absolute; inset: 0; z-index: 3; display: grid; place-content: center; padding: var(--space-lg); background: var(--surface); color: var(--ink); }
   .over[hidden] { display: none; }
-  .sign { padding: 0 var(--space-sm); border: 2px solid; border-radius: var(--radius-md); background: #fff; color: #242424;
+  .sign { position: absolute; left: 0; top: 0; padding: 0 var(--space-sm); border: 2px solid; border-radius: var(--radius-md); background: #fff; color: #242424;
           font: 600 12px/20px var(--font-sans); white-space: nowrap; pointer-events: none; }
 </style>
 </head>
 <body>
 <svg data-km1="icons" data-icons="pause,play" aria-hidden="true" focusable="false" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden"><symbol id="km1-i-pause" viewBox="0 0 20 20"><path d="M14.25 3.03Q15.73 3.03 15.73 4.5V15.5Q15.73 16.98 14.25 16.98H12.75Q11.27 16.98 11.27 15.5V4.5Q11.27 3.03 12.75 3.03H14.25ZM8.73 4.5V15.5Q8.73 16.98 7.25 16.98H5.75Q4.28 16.98 4.28 15.5V4.5Q4.28 3.03 5.75 3.03H7.25Q8.73 3.03 8.73 4.5ZM5.72 15.5Q5.72 15.52 5.75 15.52H7.25Q7.28 15.52 7.28 15.5V4.5Q7.28 4.47 7.25 4.47H5.75Q5.72 4.47 5.72 4.5V15.5ZM12.73 4.5V15.5Q12.73 15.52 12.75 15.52H14.25Q14.27 15.52 14.27 15.5V4.5Q14.27 4.47 14.25 4.47H12.75Q12.73 4.47 12.73 4.5Z" fill="currentColor"/></symbol><symbol id="km1-i-pause-filled" viewBox="0 0 20 20"><path d="M14.25 17.12H12.75Q11.13 17.12 11.13 15.5V4.5Q11.13 2.88 12.75 2.88H14.25Q15.87 2.88 15.87 4.5V15.5Q15.87 17.12 14.25 17.12ZM5.75 17.12Q4.13 17.12 4.13 15.5V4.5Q4.13 2.88 5.75 2.88H7.25Q8.87 2.88 8.87 4.5V15.5Q8.87 17.12 7.25 17.12H5.75Z" fill="currentColor"/></symbol><symbol id="km1-i-play" viewBox="0 0 20 20"><path d="M16.63 9.38Q16.94 9.57 17 9.82Q17.06 10.07 16.87 10.38Q16.78 10.53 16.63 10.62L6.38 16.87Q6.07 17.06 5.82 17Q5.57 16.94 5.38 16.63Q5.28 16.45 5.28 16.25V3.75Q5.28 3.03 6 3.03Q6.2 3.03 6.38 3.13L16.63 9.38ZM6.72 5.04V14.96L14.86 10L6.72 5.04Z" fill="currentColor"/></symbol><symbol id="km1-i-play-filled" viewBox="0 0 20 20"><path d="M16.99 10.45Q16.88 10.63 16.7 10.74L6.45 16.99Q6.08 17.22 5.78 17.15Q5.48 17.07 5.26 16.7Q5.13 16.49 5.13 16.25V3.75Q5.13 2.88 6 2.88Q6.24 2.88 6.45 3.01L16.7 9.26Q17.07 9.48 17.15 9.78Q17.22 10.08 16.99 10.45Z" fill="currentColor"/></symbol></svg>
 <main class="app">
-<link rel="stylesheet" href="maplibre-gl.css">
 <div class="stage">
   <header class="bar bar--top">
     <div class="now"><h1 id="title">走る車両</h1><p id="state"></p></div>
     <div role="radiogroup" aria-label="見る位置" class="km1-seg" id="view">
       <button type="button" role="radio" aria-checked="true" tabindex="0" class="km1-seg__opt km1-seg__opt--on" data-value="follow"><span>追う</span></button>
       <button type="button" role="radio" aria-checked="false" tabindex="-1" class="km1-seg__opt" data-value="cab"><span>前を見る</span></button>
-      <button type="button" role="radio" aria-checked="false" tabindex="-1" class="km1-seg__opt" data-value="free"><span>自由に見る</span></button>
+      <button type="button" role="radio" aria-checked="false" tabindex="-1" class="km1-seg__opt" data-value="side"><span>沿線から</span></button>
+      <button type="button" role="radio" aria-checked="false" tabindex="-1" class="km1-seg__opt" data-value="free"><span>自由</span></button>
     </div>
     <div role="radiogroup" aria-label="地面" class="km1-seg" id="ground">
       <button type="button" role="radio" aria-checked="true" tabindex="0" class="km1-seg__opt km1-seg__opt--on" data-value="photo"><span>写真</span></button>
       <button type="button" role="radio" aria-checked="false" tabindex="-1" class="km1-seg__opt" data-value="pale"><span>地図</span></button>
     </div>
   </header>
-  <div id="map"></div>
+  <div class="view">
+    <div id="map"></div>
+    <div id="signs" aria-hidden="true"></div>
+    <div class="note" id="note" role="status" hidden></div>
+    <div class="credit">出典：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>・<a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">国土交通省 PLATEAU</a>を加工</div>
+  </div>
   <footer class="bar bar--low">
     <div class="run">
       <button type="button" class="km1-btn km1-btn--subtle km1-btn--icon" id="play" aria-label="時計を止める"><svg class="km1-icon km1-icon--b" width="20" height="20" aria-hidden="true"><use id="play-icon" href="#km1-i-pause"/></svg></button>
@@ -1483,15 +1497,17 @@ body{margin:0;min-height:100vh;background:var(--surface);color:var(--ink)}
       </select>
     </div>
     <select class="km1-select" id="line" aria-label="見る路線"></select>
+    <select class="km1-select" id="quality" aria-label="画質">
+      <option value="auto">画質：自動</option><option value="high">画質：高い</option><option value="middle">画質：ふつう</option><option value="low">画質：軽い</option>
+    </select>
     <button type="button" class="km1-btn" id="prev">前の便</button>
     <button type="button" class="km1-btn" id="next">次の便</button>
   </footer>
-  <div class="over" id="wait" role="status">地形と建物を読み込んでいます</div>
+  <div class="over" id="wait" role="status">地形と街を読み込んでいます</div>
   <div class="over" id="error" hidden>
     <div class="km1-alert km1-alert--danger" role="alert"><div class="km1-alert__text"><div class="km1-alert__title" id="error-title"></div><div class="km1-alert__body" id="error-body"></div></div></div>
   </div>
 </div>
-<script src="maplibre-gl.js"></script>
 <script src="scene.js"></script>
 </main>
 </body>
