@@ -24,10 +24,15 @@ import 'sheets.dart';
 void main() => runApp(MaterialApp(
       title: '路線アトラス',
       debugShowCheckedModeBanner: false,
-      theme: Km1Theme.light(),
-      darkTheme: Km1Theme.dark(),
+      theme: _readable(Km1Theme.light()),
+      darkTheme: _readable(Km1Theme.dark()),
       home: const AtlasScreen(),
     ));
+
+/// KM1 v1.7.0 では、キー操作で選んだタブや行の面が黒く塗られて字が読めない。
+/// 直るまでは、薄い色にする。
+ThemeData _readable(ThemeData theme) => theme.copyWith(
+    focusColor: theme.extension<Km1Colors>()!.brandStroke.withValues(alpha: 0.24));
 
 class AtlasScreen extends StatefulWidget {
   const AtlasScreen({super.key});

@@ -154,7 +154,7 @@ class _FarePainter extends CustomPainter {
 }
 
 /// 停留所の組ごとの人数の、三角の表。両方向の合計を 1 つのます目に書く。
-/// 停留所が 200 か所でも動くように、見えている行だけを描く。
+/// 左の列と上の段は送っても残る。200 か所でも動くように、見えている行だけを作る。
 class PairTable extends StatefulWidget {
   const PairTable({super.key, required this.stops, required this.pairs});
   final List<String> stops;
@@ -165,14 +165,24 @@ class PairTable extends StatefulWidget {
 }
 
 class _PairTableState extends State<PairTable> {
-  final _across = ScrollController(), _down = ScrollController();
+  final _across = ScrollController();
+  final _down = ScrollController(), _names = ScrollController();
 
-  static const _cell = 64.0, _row = 32.0;
+  static const _cell = 72.0, _row = 32.0, _head = 40.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _down.addListener(() {
+      if (_names.hasClients) _names.jumpTo(_down.offset);
+    });
+  }
 
   @override
   void dispose() {
     _across.dispose();
     _down.dispose();
+    _names.dispose();
     super.dispose();
   }
 
@@ -180,85 +190,138 @@ class _PairTableState extends State<PairTable> {
   Widget build(BuildContext context) {
     final c = context.km1;
     final stops = widget.stops, pairs = widget.pairs;
-    final n = stops.length;
+    final n = stops.length; // 行は 2 番目から、列は最後の 1 つ前まで
     var top = 0.0;
     for (final row in pairs) {
       for (final v in row) {
         top = math.max(top, v);
       }
     }
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(
-            Km1Space.lg, Km1Space.sm, Km1Space.sm, Km1Space.xs),
-        child: Row(children: [
-          Expanded(
-            child: Semantics(
-              header: true,
-              child: Text('どの停留所の間に乗るか',
-                  style: Km1Text.subtitle2.copyWith(color: c.ink)),
+    Widget name(String text, {int lines = 1}) => Text(text,
+        maxLines: lines,
+        overflow: TextOverflow.ellipsis,
+        style: Km1Text.caption1
+            .copyWith(color: c.ink, fontWeight: FontWeight.w600));
+    Widget rows(ScrollController controller, ScrollPhysics? physics,
+            Widget Function(int j) build) =>
+        ListView.builder(
+          controller: controller,
+          physics: physics,
+          padding: EdgeInsets.zero,
+          itemExtent: _row,
+          itemCount: n - 1,
+          itemBuilder: (_, k) => build(k + 1),
+        );
+    return LayoutBuilder(builder: (context, size) {
+      final side = size.maxWidth < 560 ? 96.0 : 160.0;
+      return Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+              Km1Space.lg, Km1Space.sm, Km1Space.sm, Km1Space.xs),
+          child: Row(children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text('どの停留所の間に乗るか',
+                    style: Km1Text.subtitle2.copyWith(color: c.ink)),
+              ),
             ),
-          ),
-          IconButton(
-            tooltip: '閉じる',
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Km1BIcon(Km1BIconName.dismiss, inherit: true),
-          ),
-        ]),
-      ),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Km1Space.lg),
-        child: Text(
-            '1 日の乗車人数の推計。両方向の合計です。ます目から右へたどった停留所と、上へたどった停留所の間の人数で、'
-            '濃いほど多い組です。組ごとの実績はないので、確かさは駅の合計より下がります。',
-            style: Km1Text.caption1.copyWith(color: c.inkSecondary)),
-      ),
-      const SizedBox(height: Km1Space.sm),
-      Flexible(
-        child: Scrollbar(
-          controller: _across,
-          thumbVisibility: true,
-          child: SingleChildScrollView(
-            controller: _across,
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(
-                Km1Space.lg, 0, Km1Space.lg, Km1Space.lg),
-            child: SizedBox(
-              width: _cell * (n - 1) + 200,
-              child: ListView.builder(
-                controller: _down,
-                shrinkWrap: n < 40,
-                itemExtent: _row,
-                itemCount: n,
-                itemBuilder: (context, j) => Semantics(
-                  label: '${stops[j]}。${[
-                    for (var i = 0; i < j; i++)
-                      '${stops[i]} と ${comma(pairs[i][j])} 人'
-                  ].join('、')}',
+            IconButton(
+              tooltip: '閉じる',
+              onPressed: () => Navigator.of(context).pop(),
+              icon: const Km1BIcon(Km1BIconName.dismiss, inherit: true),
+            ),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Km1Space.lg),
+          child: Text(
+              '1 日の乗車人数の推計で、両方向の合計です。濃いほど多い組です。'
+              '組ごとの実績はないので、確かさは停留所の合計より下がります。',
+              style: Km1Text.caption1.copyWith(color: c.inkSecondary)),
+        ),
+        const SizedBox(height: Km1Space.sm),
+        Flexible(
+          child: SizedBox(
+            height: _head + _row * (n - 1) + Km1Space.lg,
+            child: Padding(
+              padding: const EdgeInsets.only(left: Km1Space.lg),
+              child: Row(children: [
+                SizedBox(
+                  width: side,
                   child: ExcludeSemantics(
-                    child: Row(children: [
-                      for (var i = 0; i < j; i++)
-                        _pair(pairs[i][j], top),
-                      SizedBox(
-                        width: 180,
-                        child: Padding(
-                          padding: const EdgeInsets.only(left: Km1Space.sm),
-                          child: Text(stops[j],
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style:
-                                  Km1Text.body1Strong.copyWith(color: c.ink)),
-                        ),
+                    child: Column(children: [
+                      const SizedBox(height: _head),
+                      Expanded(
+                        child: rows(
+                            _names,
+                            const NeverScrollableScrollPhysics(),
+                            (j) => Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(
+                                        right: Km1Space.sm),
+                                    child: name(stops[j]),
+                                  ),
+                                )),
                       ),
+                      const SizedBox(height: Km1Space.lg),
                     ]),
                   ),
                 ),
-              ),
+                Expanded(
+                  child: Scrollbar(
+                    controller: _across,
+                    thumbVisibility: true,
+                    child: SingleChildScrollView(
+                      controller: _across,
+                      scrollDirection: Axis.horizontal,
+                      child: SizedBox(
+                        width: _cell * (n - 1) + Km1Space.lg,
+                        child: Column(children: [
+                          SizedBox(
+                            height: _head,
+                            child: ExcludeSemantics(
+                              child: Row(children: [
+                                for (var i = 0; i < n - 1; i++)
+                                  Container(
+                                    width: _cell,
+                                    alignment: Alignment.bottomLeft,
+                                    padding: const EdgeInsets.all(Km1Space.xxs),
+                                    child: name(stops[i], lines: 2),
+                                  ),
+                              ]),
+                            ),
+                          ),
+                          Expanded(
+                            child: rows(
+                                _down,
+                                null,
+                                (j) => Semantics(
+                                      label: '${stops[j]}。${[
+                                        for (var i = 0; i < j; i++)
+                                          '${stops[i]} と ${comma(pairs[i][j])} 人'
+                                      ].join('、')}',
+                                      child: ExcludeSemantics(
+                                        child: Row(children: [
+                                          for (var i = 0; i < j; i++)
+                                            _pair(pairs[i][j], top),
+                                        ]),
+                                      ),
+                                    )),
+                          ),
+                          const SizedBox(height: Km1Space.lg),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+              ]),
             ),
           ),
         ),
-      ),
-    ]);
+      ]);
+    });
   }
 
   Widget _pair(double v, double top) {

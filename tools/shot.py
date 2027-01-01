@@ -245,7 +245,7 @@ with sync_playwright() as p:
         page.wait_for_timeout(900)
     do("線の真ん中を動かして曲げる", lambda: drag_to(450, 500, 450, 300))
     shot("bent")
-    do("曲がった辺をもう一度曲げる", lambda: drag_to(325, 400, 260, 340))
+    do("曲がった辺をもう一度曲げる", lambda: drag_to(330, 419, 260, 340))
     do("曲がり角を動かす", lambda: drag_to(450, 300, 500, 260))
     shot("bent-twice")
     page.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")
@@ -267,15 +267,14 @@ with sync_playwright() as p:
     shot("sections")
 
     def choose():
-        # 欄を開いて、「地下」を選ぶ
-        box = page.get_by_role("dialog").first.bounding_box(timeout=8000) \
-            if page.get_by_role("dialog").count() else {"x": 400, "y": 130}
-        page.mouse.click(box["x"] + 130, 272)
+        # 1 つ目の欄を開いて、「地下」を選ぶ
+        page.mouse.click(530, 477)
         page.wait_for_timeout(1000)
         shot("sections-open")
-        center(page.get_by_role("menuitem", name="地下").first
-               if page.get_by_role("menuitem", name="地下").count()
-               else page.get_by_role("button", name="地下").first)
+        with open("/tmp/shot-menu.txt", "w") as f:
+            f.write(page.locator("flt-semantics-host").first.inner_html()[-9000:])
+        page.mouse.click(460, 477 + 36 + 32 * 3)
+        page.wait_for_timeout(1000)
     do("地下を選ぶ", choose)
     shot("sections-tunnel")
     page.keyboard.press("Escape")
@@ -298,7 +297,7 @@ with sync_playwright() as p:
             found = page.get_by_role("button", name="すべての組み合わせを表で見る")
             for _ in range(20):
                 box = found.first.bounding_box(timeout=2000) if found.count() else None
-                if box and box["y"] < height - 80:
+                if box and height * 0.6 < box["y"] < height - 80:
                     break
                 page.mouse.move(width - 150, height - 150)
                 page.mouse.wheel(0, 300)

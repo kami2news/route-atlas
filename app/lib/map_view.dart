@@ -135,6 +135,29 @@ class _AtlasMapState extends State<AtlasMap> {
     return best;
   }
 
+  /// 番号を出す停留所。両端と、前に番号を出した所から 28 px 以上離れた所。
+  Set<int> _numbered(MapCamera camera, List<ll.LatLng> points) {
+    if (points.isEmpty) return const {};
+    final o = [for (final p in points) camera.latLngToScreenOffset(p)];
+    const room = 28.0;
+    final last = o.length - 1;
+    final shown = {0, last};
+    var before = o.first;
+    for (var i = 1; i < last; i++) {
+      final chosen = switch (state.placing) {
+        Move(:final index) => index == i,
+        _ => false,
+      };
+      if (chosen ||
+          ((o[i] - before).distance >= room &&
+              (o[i] - o[last]).distance >= room)) {
+        shown.add(i);
+        before = o[i];
+      }
+    }
+    return shown;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.km1;
@@ -222,7 +245,9 @@ class _AtlasMapState extends State<AtlasMap> {
             onDrop: _dropBend,
             onCancel: () => setState(() => _bend = null),
           ),
-        MarkerLayer(markers: [
+        Builder(builder: (context) {
+          final numbered = _numbered(MapCamera.of(context), points);
+          return MarkerLayer(markers: [
           if (spot != null)
             Marker(
               point: toMap(spot.stop.at),
@@ -266,7 +291,8 @@ class _AtlasMapState extends State<AtlasMap> {
                         _snapKm(camera));
                   },
                   child: Center(
-                    child: Container(
+                    // 混み合う所は、番号が重なって読めないので小さな丸にする
+                    child: !numbered.contains(i) ? const _Dot() : Container(
                       width: 26,
                       height: 26,
                       alignment: Alignment.center,
@@ -292,7 +318,8 @@ class _AtlasMapState extends State<AtlasMap> {
                 ),
               ),
             ),
-        ]),
+          ]);
+        }),
         Align(
           alignment: Alignment.bottomLeft,
           child: ColoredBox(
@@ -308,6 +335,22 @@ class _AtlasMapState extends State<AtlasMap> {
       ],
     );
   }
+}
+
+/// 番号を出さない停留所。
+class _Dot extends StatelessWidget {
+  const _Dot();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFFFFF),
+          shape: BoxShape.circle,
+          border: Border.all(color: const Color(0xFF10218B), width: 2),
+        ),
+      );
 }
 
 /// 路線の 1 区間。地下は破線、既存線は細い線にして、色に頼らず見分けられるようにする。
@@ -425,8 +468,8 @@ class _BendLayer extends StatelessWidget {
   Marker _marker(MapCamera camera, BendHandle h, ll.LatLng home) {
     const brand = Color(0xFF10218B), paper = Color(0xFFFFFFFF);
     final moving = drag?.handle == h;
-    final size = h.isNew && !moving ? 10.0 : 14.0;
-    final box = h.isNew && !moving ? 28.0 : 36.0;
+    final size = h.isNew && !moving ? 12.0 : 16.0;
+    final box = h.isNew && !moving ? 36.0 : 44.0;
     final handle = GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => onTap(h, home),
@@ -442,9 +485,7 @@ class _BendLayer extends StatelessWidget {
           height: size,
           decoration: BoxDecoration(
             color: paper,
-            border: Border.all(
-                color: h.isNew && !moving ? brand.withValues(alpha: 0.6) : brand,
-                width: 2),
+            border: Border.all(color: brand, width: 2),
           ),
         ),
       ),

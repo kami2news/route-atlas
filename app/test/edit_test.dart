@@ -242,6 +242,10 @@ void main() {
     await tester.dragFrom(const Offset(200, 500), const Offset(0, -20000));
     await tester.pump();
     expect(tester.takeException(), isNull);
+    // 左の列も一緒に送られて、最後の停留所が出る
     expect(find.textContaining('その 199'), findsOneWidget);
+    await tester.dragFrom(const Offset(300, 400), const Offset(-20000, 0));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
   });
 }
