@@ -32,3 +32,9 @@ String yenText(double v) {
   final (n, unit) = yen(v);
   return '$n$nbsp$unit';
 }
+
+/// 0 時からの分を「8:05」にする。24 時からは「24:10」のように続ける。
+String clockText(double minutes) {
+  final m = minutes.floor();
+  return '${m ~/ 60}:${'${m % 60}'.padLeft(2, '0')}';
+}

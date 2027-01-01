@@ -31,6 +31,11 @@ PAGES = [
     ("air", 1280, 1700, "?r=" + link("航空・羽田から新千歳")),
     ("bus", 1280, 1700, "?r=" + link("バス・吉祥寺から調布")),
     ("okinawa", 1280, 1700, "?r=" + link("沖縄・那覇から名護")),
+    ("timetable", 1280, 1700, "?demo=1&tab=timetable"),
+    ("company", 1280, 900, "?company=1"),
+    ("company-long", 1280, 2400, "?company=1"),
+    ("company-phone", 390, 844, "?company=1"),
+    ("company-dark", 1280, 900, "?company=1"),
 ]
 
 with sync_playwright() as p:
@@ -40,7 +45,7 @@ with sync_playwright() as p:
     for name, width, height, query in PAGES:
         context = browser.new_context(
             viewport={"width": width, "height": height},
-            color_scheme="dark" if name == "dark" else "light")
+            color_scheme="dark" if name.endswith("dark") else "light")
         page = context.new_page()
         page.on("pageerror", lambda e, n=name: errors.append(f"{n}: {e}"))
         page.on("console", lambda m, n=name: (
@@ -354,6 +359,41 @@ with sync_playwright() as p:
     do("見本の表", lambda: center(
         page.get_by_role("button", name="すべての組み合わせを表で見る")))
     shot("pairs")
+
+    # 会社：時計、経営の開始、着工、月送り
+    for name, width, height in (("biz", 1280, 900), ("biz-phone", 390, 844)):
+        page = opened("?company=1", width, height)
+        page.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")
+        page.wait_for_timeout(2500)
+        do(name + " 時計を進める", lambda: press("button", "時計を進める"))
+        page.wait_for_timeout(4000)
+        shot(name + "-run")
+        do(name + " 時計を止める", lambda: press("button", "時計を止める"))
+
+        def reach(role, label):
+            found = page.get_by_role(role, name=label)
+            for _ in range(60):
+                box = found.first.bounding_box(timeout=2000) if found.count() else None
+                if box and height * 0.72 < box["y"] < height - 60:
+                    break
+                page.mouse.move(width - 150, height - 100)
+                page.mouse.wheel(0, 120)
+                page.wait_for_timeout(200)
+            center(found.first)
+        do(name + " 経営を始める", lambda: reach("button", "経営を始める"))
+        shot(name + "-start")
+        do(name + " 条件を決める", lambda: press("button", "この条件で始める"))
+        do(name + " 路線を開く", lambda: page.mouse.wheel(0, -9000))
+        page.wait_for_timeout(600)
+        do(name + " バスを選ぶ", lambda: center(
+            page.get_by_role("button", name="平野バス").first))
+        shot(name + "-plan")
+        do(name + " 着工", lambda: center(page.get_by_role("button", name="着工する")))
+        do(name + " 会社へ戻る", lambda: center(page.get_by_role("radio", name="会社")
+           if page.get_by_role("radio", name="会社").count()
+           else page.get_by_text("会社", exact=True).first))
+        do(name + " 1 年進める", lambda: press("button", "1 年進める"))
+        shot(name + "-year")
 
     # スマホの大きさで、地図の広さを変える
     context = browser.new_context(viewport={"width": 390, "height": 844},

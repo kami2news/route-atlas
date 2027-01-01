@@ -9,12 +9,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'atlas_state.dart';
 import 'charts.dart';
+import 'company_view.dart';
+import 'diagram.dart';
 import 'format.dart';
 import 'sheets.dart';
 
 enum PanelTab {
   result('結果'),
   service('条件'),
+  timetable('ダイヤ'),
   stops('停留所'),
   saved('保存・比較');
 
@@ -84,6 +87,7 @@ class _AtlasPanelState extends State<AtlasPanel>
     final s = state.now;
     final r = state.result;
     final tab = PanelTab.values[_tabs.index];
+    final company = state.atCompany;
     return ColoredBox(
       color: c.surface,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -93,36 +97,54 @@ class _AtlasPanelState extends State<AtlasPanel>
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
-              Expanded(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('路線アトラス',
-                          style:
-                              Km1Text.caption1.copyWith(color: c.inkSecondary)),
-                      Semantics(
-                        header: true,
-                        child: Text(s.name.isEmpty ? '新しい路線' : s.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Km1Text.subtitle2.copyWith(color: c.ink)),
-                      ),
-                    ]),
+              Theme(
+                data:
+                    Theme.of(context).copyWith(hoverColor: Colors.transparent),
+                child: Km1Segmented<bool>(
+                  label: '画面の切り替え',
+                  value: state.atCompany,
+                  options: const [
+                    Km1SegmentOption(true, '会社'),
+                    Km1SegmentOption(false, '路線'),
+                  ],
+                  onChanged: state.showCompany,
+                ),
               ),
-              if (r != null)
+              const Spacer(),
+              if (r != null && !company)
                 IconButton(
                   tooltip: 'この路線のリンクをコピー',
                   onPressed: _share,
                   icon: const Km1BIcon(Km1BIconName.share, inherit: true),
                 ),
               const SizedBox(width: Km1Space.xs),
-              OutlinedButton(onPressed: _pick, child: const Text('路線を選ぶ')),
+              if (!company)
+                OutlinedButton(
+                    onPressed: _pick, child: const Text('路線を選ぶ')),
             ]),
-            if (r != null) ...[
-              const SizedBox(height: Km1Space.sm),
+            const SizedBox(height: Km1Space.xs),
+            Semantics(
+              header: true,
+              child: Text(
+                  company
+                      ? (state.company.name.isEmpty
+                          ? '路線アトラス'
+                          : state.company.name)
+                      : s.name.isEmpty
+                          ? '新しい路線'
+                          : s.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Km1Text.subtitle2.copyWith(color: c.ink)),
+            ),
+            if (company)
+              CompanyHeadline(state)
+            else if (r != null) ...[
+              const SizedBox(height: Km1Space.xs),
               _Headline(state, r),
+              BuildBar(state),
             ],
-            TabBar(
+            if (!company) TabBar(
               controller: _tabs,
               isScrollable: true,
               tabAlignment: TabAlignment.start,
@@ -132,11 +154,14 @@ class _AtlasPanelState extends State<AtlasPanel>
         ),
         Expanded(
           child: SingleChildScrollView(
-            key: ValueKey(tab),
+            key: ValueKey(company ? 'company' : tab),
             padding: const EdgeInsets.all(Km1Space.lg),
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (company)
+                    CompanyPage(state, onPicked: widget.onPicked)
+                  else ...[
                   if (r == null && tab != PanelTab.saved) ...[
                     _Start(state, _pick),
                     _groupGap,
@@ -145,9 +170,12 @@ class _AtlasPanelState extends State<AtlasPanel>
                     PanelTab.result =>
                       r == null ? const SizedBox() : _ResultTab(state, r),
                     PanelTab.service => _ServiceTab(state),
+                    PanelTab.timetable =>
+                      r == null ? const SizedBox() : _TimetableTab(state, r),
                     PanelTab.stops => _StopsTab(state, r),
                     PanelTab.saved => _SavedTab(state, widget.onPicked),
                   },
+                  ],
                   _groupGap,
                   const _Sources(),
                 ]),
@@ -252,8 +280,8 @@ class _Headline extends StatelessWidget {
   }
 }
 
-class _Heading extends StatelessWidget {
-  const _Heading(this.text);
+class PanelHeading extends StatelessWidget {
+  const PanelHeading(this.text, {super.key});
   final String text;
 
   @override
@@ -275,8 +303,8 @@ class _Heading extends StatelessWidget {
 }
 
 /// 左に名前、右に値の 1 行。
-class _Fact extends StatelessWidget {
-  const _Fact(this.label, this.value, {this.note});
+class PanelFact extends StatelessWidget {
+  const PanelFact(this.label, this.value, {super.key, this.note});
   final String label, value;
   final String? note;
 
@@ -325,22 +353,26 @@ class _ResultTab extends StatelessWidget {
     final mixed = s.stops.any((p) => p.structure != null);
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (r.timetable.dropped > 0) ...[
+        _Dropped(s, r),
+        _groupGap,
+      ],
       if (source != null) ...[
-        _Heading('実績との比べ'),
+        PanelHeading('実績との比べ'),
         ..._againstSource(source),
         _groupGap,
       ],
-      _Heading('使われ方'),
-      _Fact('輸送密度', '${comma(r.density)}$nbsp人/日',
+      PanelHeading('使われ方'),
+      PanelFact('輸送密度', '${comma(r.density)}$nbsp人/日',
           note: 'どの 1 km も、平均でこの人数が通ります'),
-      _Fact('最も混む区間の乗車率', '${comma(r.peakLoad * 100)}$nbsp%',
+      PanelFact('最も混む区間の乗車率', '${comma(r.peakLoad * 100)}$nbsp%',
           note: s.mode == Mode.air ? '1 日の平均' : '朝のいちばん混む 1 時間の目安'),
-      _Fact('路線の長さ', '${r.lengthKm.toStringAsFixed(1)}${nbsp}km'),
-      _Fact('必要な車両',
+      PanelFact('路線の長さ', '${r.lengthKm.toStringAsFixed(1)}${nbsp}km'),
+      PanelFact('必要な車両',
           '${r.vehicles}$nbsp${switch (s.mode) { Mode.rail => '編成', Mode.bus => '台', Mode.air => '機' }}',
-          note: '予備を含みません'),
+          note: 'ダイヤどおりに折り返して使い回したときの数。予備を含みません'),
       if (s.mode != Mode.air)
-        _Fact(
+        PanelFact(
           '今ある鉄道 1 本でも行ける移動',
           '${comma(r.parallelRiders)}$nbsp人/日',
           note: r.parallelRiders < 1
@@ -350,17 +382,17 @@ class _ResultTab extends StatelessWidget {
         ),
       if (similar.isNotEmpty) ...[
         _groupGap,
-        _Heading('乗車が近い実在の路線'),
+        PanelHeading('乗車が近い実在の路線'),
         for (final l in similar)
-          _Fact(l.name, '${comma(l.riders)}$nbsp人/日',
+          PanelFact(l.name, '${comma(l.riders)}$nbsp人/日',
               note: '約 ${l.lengthKm.round()} km・${l.stops.length} 駅、'
                   '2024 年度の乗降客数の半分'),
       ],
       if (s.stops.length > 2) ...[
         _groupGap,
-        _Heading('乗る人が多い組み合わせ（両方向・1 日）'),
+        PanelHeading('乗る人が多い組み合わせ（両方向・1 日）'),
         for (final (i, j, v) in _topPairs(state.pairsOf(s, r)))
-          _Fact('${s.stops[i].name} 〜 ${s.stops[j].name}',
+          PanelFact('${s.stops[i].name} 〜 ${s.stops[j].name}',
               '${comma(v)}$nbsp人'),
         const SizedBox(height: Km1Space.sm),
         Align(
@@ -371,9 +403,9 @@ class _ResultTab extends StatelessWidget {
         ),
       ],
       _groupGap,
-      _Heading('お金'),
-      _Fact('運賃収入', '${yenText(r.revenueYen)}/日'),
-      _Fact('走らせる費用', '${yenText(r.operatingCostYen)}/日',
+      PanelHeading('お金'),
+      PanelFact('運賃収入', '${yenText(r.revenueYen)}/日'),
+      PanelFact('走らせる費用', '${yenText(r.operatingCostYen)}/日',
           note: switch (s.mode) {
             Mode.rail when mixed => '区間ごとの造りに合わせて計算'
                 '（1 両 1 km あたり、地下は 1,093 円、ほかは 577 円）',
@@ -383,22 +415,22 @@ class _ResultTab extends StatelessWidget {
             Mode.bus => '乗合バスの平均（1 km あたり 604 円）で計算',
             Mode.air => '1 席 1 km あたり 13 円の仮置き',
           }),
-      _Fact('費用に対する収入',
+      PanelFact('費用に対する収入',
           r.operatingCostYen <= 0
               ? '0$nbsp%'
               : '${comma(r.revenueYen / r.operatingCostYen * 100)}$nbsp%',
           note: '100 % より小さいと赤字です'),
-      _Fact('1 年の収支', '${yenText(r.balanceYenPerYear)}/年',
+      PanelFact('1 年の収支', '${yenText(r.balanceYenPerYear)}/年',
           note: '建設費を除く'),
       if (rail) ...[
-        _Fact('建設費', yenText(r.constructionOku * 1e8),
+        PanelFact('建設費', yenText(r.constructionOku * 1e8),
             note: mixed
                 ? '区間ごとの造りの単価で合計'
                 : s.okuPerKm == null
                 ? '1 km あたり ${comma(s.structure.okuPerKm)} 億円'
                     '（${s.structure.basis}）'
                 : '1 km あたり ${comma(s.okuPerKm!)} 億円（自分で決めた値）'),
-        _Fact(
+        PanelFact(
             '建設費を収支で返す年数',
             r.constructionOku <= 0
                 ? '建設費なし'
@@ -410,7 +442,7 @@ class _ResultTab extends StatelessWidget {
             note: '利子と補助金は含みません'),
       ],
       _groupGap,
-      _Heading('区間ごとの人数と収支（両方向・1 日）'),
+      PanelHeading('区間ごとの人数と収支（両方向・1 日）'),
       CountBars(rows: [
         for (var i = 0; i < r.sectionRiders.length; i++)
           (
@@ -469,8 +501,8 @@ class _ResultTab extends StatelessWidget {
       actual += v;
     }
     return [
-      _Fact('実績（2024 年度の乗降）', '${comma(actual)}$nbsp人/日'),
-      _Fact('推計の乗降', '${comma(estimate)}$nbsp人/日',
+      PanelFact('実績（2024 年度の乗降）', '${comma(actual)}$nbsp人/日'),
+      PanelFact('推計の乗降', '${comma(estimate)}$nbsp人/日',
           note: '実績の ${(estimate / actual * 100).round()} %。'
               '${l.known} 駅の合計。便数などの条件は仮の値で、'
               'この路線は式を作るときにも使っています'),
@@ -491,7 +523,7 @@ class _NewLines extends StatelessWidget {
             '1.0 倍がぴったりです。',
             style: Km1Text.body1.copyWith(color: context.km1.inkSecondary)),
         for (final l in lines)
-          _Fact(l.name, '${(l.estimate / l.actual).toStringAsFixed(1)}$nbsp倍',
+          PanelFact(l.name, '${(l.estimate / l.actual).toStringAsFixed(1)}$nbsp倍',
               note: '${l.year} 年開業。推計 ${comma(l.estimate)}、'
                   '実績 ${comma(l.actual)}$nbsp人/日'),
       ]);
@@ -637,6 +669,105 @@ class _ServiceTab extends StatelessWidget {
       );
 }
 
+/// 線路が足りず、頼んだ本数を走らせられないとき。
+class _Dropped extends StatelessWidget {
+  const _Dropped(this.s, this.r);
+  final Scenario s;
+  final Result r;
+
+  @override
+  Widget build(BuildContext context) => Km1Alert(
+        status: Km1AlertStatus.warning,
+        title: '1 日 ${s.trips} 本のうち、走れるのは約 ${comma(r.timetable.trips)} 本です',
+        body: s.single
+            ? '単線で、向かい合う列車の行き違いが間に合いません。複線にするか、待避できる停留所を増やすか、本数を減らしてください。'
+            : '鉄道は 2 分おきより短くは走れません。本数を減らして、1 本の定員を増やしてください。',
+      );
+}
+
+class _TimetableTab extends StatelessWidget {
+  const _TimetableTab(this.state, this.r);
+  final AtlasState state;
+  final Result r;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = state.now;
+    final rail = s.mode == Mode.rail;
+    final middle = s.stops.length > 2;
+    final passed = s.stops.where((p) => p.local).length;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (r.timetable.dropped > 0) ...[_Dropped(s, r), _gap],
+      DiagramChart(
+        stops: s.stops,
+        sectionKm: r.sectionKm,
+        table: r.timetable,
+        clock: state.clock,
+        color: lineColor(state.current),
+      ),
+      const SizedBox(height: Km1Space.sm),
+      Text('便数から自動で組んだ時刻です。混む時間ほど多く走ります。縦の線が、地図の時計の時刻です。',
+          style: Km1Text.caption1.copyWith(color: context.km1.inkSecondary)),
+      _gap,
+      for (final (label, value, note) in timetableFacts(s, r))
+        PanelFact(label, value, note: note),
+      _groupGap,
+      if (rail) ...[
+        Km1Field(
+          label: '線路の数',
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Theme(
+              data: Theme.of(context).copyWith(hoverColor: Colors.transparent),
+              child: Km1Segmented<bool>(
+                label: '線路の数',
+                value: s.single,
+                options: const [
+                  Km1SegmentOption(false, '複線'),
+                  Km1SegmentOption(true, '単線'),
+                ],
+                onChanged: (v) => state.edit(s.copyWith(single: v)),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: Km1Space.xs),
+        Text('単線は建設費が 15 % 安くなりますが、停留所でしか行き違えません。',
+            style:
+                Km1Text.caption1.copyWith(color: context.km1.inkSecondary)),
+        _gap,
+      ],
+      if (s.mode != Mode.air && middle) ...[
+        Km1Field(
+          label: '急行の本数（片道・1 日の ${s.trips} 本のうち）  '
+              '${math.min(s.express, s.trips)}$nbsp本',
+          child: Slider(
+            value: math.min(s.express, s.trips).toDouble(),
+            max: s.trips.toDouble(),
+            divisions: s.trips,
+            semanticFormatterCallback: (v) => '${v.round()} 本',
+            onChangeStart: (_) => state.checkpoint(),
+            onChanged: (v) => state.setExpress(v.round(), merge: true),
+          ),
+        ),
+        const SizedBox(height: Km1Space.sm),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(
+            onPressed: () => showStopKinds(context, state),
+            child: Text(s.express > 0
+                ? '急行の停車と待避（$passed か所を通過）'
+                : '急行の停車と待避を選ぶ'),
+          ),
+        ),
+      ],
+      _groupGap,
+      const PanelHeading('時刻表'),
+      StopTimes(stops: s.stops, table: r.timetable),
+    ]);
+  }
+}
+
 class _StopsTab extends StatelessWidget {
   const _StopsTab(this.state, this.r);
   final AtlasState state;
@@ -722,7 +853,12 @@ class _SavedTabState extends State<_SavedTab> {
         XTypeGroup(label: '路線アトラス', extensions: ['json'])
       ]);
       if (file == null) return;
-      final n = state.importJson(await file.readAsString());
+      final text = await file.readAsString();
+      if (state.importCompany(text)) {
+        widget.onPicked();
+        return;
+      }
+      final n = state.importJson(text);
       if (mounted) _tell('$n 路線を読み込みました');
     } on FormatException catch (e) {
       if (mounted) setState(() => _error = '読み込めませんでした。${e.message}');
@@ -801,7 +937,7 @@ class _SavedTabState extends State<_SavedTab> {
         ),
       if (picked.length > 1) ...[_groupGap, _compare(picked)],
       _groupGap,
-      _Heading('持ち出す'),
+      PanelHeading('持ち出す'),
       Wrap(spacing: Km1Space.sm, runSpacing: Km1Space.sm, children: [
         OutlinedButton(
             onPressed: () => _write('route-atlas.csv', 'text/csv', state.exportCsv()),
@@ -811,10 +947,14 @@ class _SavedTabState extends State<_SavedTab> {
                 'route-atlas.json', 'application/json', state.exportJson()),
             child: const Text('JSON に書き出す')),
         OutlinedButton(
+            onPressed: () => _write('route-atlas-company.json',
+                'application/json', state.exportCompany()),
+            child: const Text('会社を書き出す')),
+        OutlinedButton(
             onPressed: _read, child: const Text('JSON を読み込む')),
       ]),
       const SizedBox(height: Km1Space.sm),
-      Text('書き出すのは保存した路線すべてです。まだ保存がなければ、いまの路線だけです。',
+      Text('CSV と JSON は、保存した路線すべてです。まだ保存がなければ、いまの路線だけです。会社のファイルには、全路線・資金・決算が入ります。',
           style: Km1Text.caption1.copyWith(color: context.km1.inkSecondary)),
     ]);
   }
@@ -868,6 +1008,13 @@ class _SavedTabState extends State<_SavedTab> {
           Km1CompareRow(label: '便数', unit: '本', values: of((s, _) => s.trips)),
           Km1CompareRow(label: '定員', unit: '人', values: of((s, _) => s.seats)),
           Km1CompareRow(label: '速さ', unit: 'km/h', values: of((s, _) => s.speed.round())),
+          Km1CompareRow(
+              label: '線路',
+              values: of((s, _) => s.mode != Mode.rail
+                  ? null
+                  : s.single
+                      ? '単線'
+                      : '複線')),
         ]),
       ],
     );

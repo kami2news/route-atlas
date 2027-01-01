@@ -13,8 +13,30 @@ import 'atlas_state.dart';
 ll.LatLng toMap(LatLon p) => ll.LatLng(p.lat, p.lon);
 LatLon fromMap(ll.LatLng p) => LatLon(p.latitude, p.longitude);
 
+/// 路線の色。白い字を載せても読める濃さ。色だけに頼らないよう、地図には名前も出す。
+const _lineColors = [
+  Color(0xFF10218B), Color(0xFFB3261E), Color(0xFF0B6A0B), Color(0xFF8A4B08),
+  Color(0xFF7A3E9D), Color(0xFF005B70), Color(0xFFA4262C), Color(0xFF4B5563),
+];
+Color lineColor(int index) => _lineColors[index % _lineColors.length];
+
+/// 名前のない路線の呼び名。
+String lineName(Scenario s, int index) =>
+    s.name.isEmpty ? '路線 ${index + 1}' : s.name;
+
+/// 会社の全体を表示するときの停留所。地上の路線があれば、航空は除く（日本全体になってしまうため）。
+List<Stop> companyStops(Company c) {
+  final ground = [
+    for (final l in c.lines)
+      if (l.draft.mode != Mode.air) ...l.draft.stops
+  ];
+  return ground.isNotEmpty
+      ? ground
+      : [for (final l in c.lines) ...l.draft.stops];
+}
+
 /// 停留所がすべて入る表示位置。
-CameraFit? fitOf(List<Stop> stops) => stops.isEmpty
+CameraFit? fitOf(Iterable<Stop> stops) => stops.isEmpty
     ? null
     : CameraFit.coordinates(
         coordinates: [for (final s in stops) toMap(s.at)],
@@ -113,11 +135,40 @@ class _AtlasMapState extends State<AtlasMap> {
   }
 
   /// 押した場所から 10 px 以内を通る区間。
-  int? _sectionAt(Offset at) {
+  int? _sectionAt(Offset at) => _nearest(at, _sections());
+
+  /// 押した場所の近くを通る、ほかの路線。会社の画面では、いまの路線も含む。
+  int? _lineAt(Offset at) {
+    final others = _others();
+    final hit = _nearest(at, [
+      for (final (_, sections) in others)
+        [for (final part in sections) ...part]
+    ]);
+    return hit == null ? null : others[hit].$1;
+  }
+
+  /// 編集していない路線の、会社の中の番号と、区間ごとの点。
+  List<(int, List<List<ll.LatLng>>)> _others() => [
+        for (final (i, l) in state.company.lines.indexed)
+          if (i != state.current || state.atCompany)
+            if ((state.company.running(l) ?? l.draft) case final s
+                when s.stops.length > 1)
+              (
+                i,
+                [
+                  for (final (k, p) in state.pathsOf(s).indexed)
+                    p == null
+                        ? [toMap(s.stops[k].at), toMap(s.stops[k + 1].at)]
+                        : [for (final q in p.points) toMap(q)]
+                ]
+              ),
+      ];
+
+  int? _nearest(Offset at, List<List<ll.LatLng>> lines) {
     final camera = widget.controller.camera;
     int? best;
     var gap = 10.0;
-    for (final (i, points) in _sections().indexed) {
+    for (final (i, points) in lines.indexed) {
       final o = [for (final p in points) camera.latLngToScreenOffset(p)];
       for (var k = 0; k < o.length - 1; k++) {
         final d = o[k + 1] - o[k];
@@ -162,7 +213,10 @@ class _AtlasMapState extends State<AtlasMap> {
   @override
   Widget build(BuildContext context) {
     final c = context.km1;
+    final editing = !state.atCompany;
     final s = state.now;
+    final others = _others();
+    final onlyAir = editing && s.mode == Mode.air;
     final result = state.result;
     final points = [for (var i = 0; i < s.stops.length; i++) _pointOf(i)];
     final spot = state.spot;
@@ -178,15 +232,17 @@ class _AtlasMapState extends State<AtlasMap> {
       options: MapOptions(
         initialCenter: const ll.LatLng(35.68, 139.76),
         initialZoom: 11,
-        initialCameraFit: fitOf(s.stops),
+        initialCameraFit:
+            fitOf(editing ? s.stops : companyStops(state.company)),
         minZoom: 5,
         maxZoom: 17,
         interactionOptions: const InteractionOptions(
             flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
         onTap: (_, p) {
           final camera = widget.controller.camera;
+          final at = camera.latLngToScreenOffset(p);
           state.press(fromMap(p), _snapKm(camera),
-              _sectionAt(camera.latLngToScreenOffset(p)));
+              editing ? _sectionAt(at) : null, line: _lineAt(at));
         },
       ),
       children: [
@@ -199,11 +255,11 @@ class _AtlasMapState extends State<AtlasMap> {
           _MeshLayer(state.data.model.grid, const Color(0xFF038387), 20000),
         if (state.layers.contains(MapLayer.jobs))
           _MeshLayer(state.data.model.rail.jobs, const Color(0xFF8E562E), 60000),
-        if (state.layers.contains(MapLayer.tracks) && s.mode != Mode.air)
+        if (state.layers.contains(MapLayer.tracks) && !onlyAir)
           PolylineLayer(polylines: _trackLines(const Color(0xFF5C6470))),
-        if (state.layers.contains(MapLayer.stations) && s.mode != Mode.air)
+        if (state.layers.contains(MapLayer.stations) && !onlyAir)
           _StationLayer(state.data.stations),
-        if (s.mode == Mode.air)
+        if (onlyAir)
           CircleLayer(circles: [
             for (final a in state.data.model.airports)
               CircleMarker(
@@ -214,7 +270,9 @@ class _AtlasMapState extends State<AtlasMap> {
                 borderStrokeWidth: 2,
               ),
           ]),
-        if (state.layers.contains(MapLayer.reach) && s.mode != Mode.air)
+        if (state.layers.contains(MapLayer.reach) &&
+            editing &&
+            s.mode != Mode.air)
           CircleLayer(circles: [
             for (final p in points)
               CircleMarker(
@@ -226,15 +284,42 @@ class _AtlasMapState extends State<AtlasMap> {
                 borderStrokeWidth: 1,
               ),
           ]),
+        // ほかの路線。まだ走っていない計画は、細い線にする
         PolylineLayer(polylines: [
+          for (final (i, sections) in others)
+            for (final (k, line) in sections.indexed)
+              ..._lineOf(
+                  line,
+                  (state.company.running(state.company.lines[i]) ??
+                          state.company.lines[i].draft)
+                      .service
+                      .structureOf(k),
+                  state.company.runs(state.company.lines[i]) ? 5 : 2,
+                  lineColor(i)),
+        ]),
+        CircleLayer(circles: [
+          for (final (i, sections) in others)
+            for (final p in [
+              for (final part in sections) part.first,
+              sections.last.last,
+            ])
+              CircleMarker(
+                  point: p,
+                  radius: 4,
+                  color: paper,
+                  borderColor: lineColor(i),
+                  borderStrokeWidth: 2),
+        ]),
+        if (editing) PolylineLayer(polylines: [
           for (final (i, line) in _sections().indexed)
             ..._lineOf(line, s.service.structureOf(i),
                 // 人が多い区間ほど太くする
                 top <= 0
                     ? 4
-                    : 3 + 9 * math.sqrt(result!.sectionRiders[i] / top)),
+                    : 3 + 9 * math.sqrt(result!.sectionRiders[i] / top),
+                lineColor(state.current)),
         ]),
-        if (s.mode != Mode.air && s.stops.length > 1)
+        if (editing && s.mode != Mode.air && s.stops.length > 1)
           _BendLayer(
             state: state,
             drag: _bend,
@@ -248,7 +333,9 @@ class _AtlasMapState extends State<AtlasMap> {
             onDrop: _dropBend,
             onCancel: () => setState(() => _bend = null),
           ),
-        Builder(builder: (context) {
+        _VehicleLayer(state),
+        _NameLayer(state, others),
+        if (editing) Builder(builder: (context) {
           final numbered = _numbered(MapCamera.of(context), points);
           return MarkerLayer(markers: [
           if (spot != null)
@@ -366,8 +453,8 @@ class _Dot extends StatelessWidget {
 
 /// 路線の 1 区間。地下は破線、既存線は細い線にして、色に頼らず見分けられるようにする。
 List<Polyline<Object>> _lineOf(
-    List<ll.LatLng> points, Structure structure, double width) {
-  const brand = Color(0xFF10218B), paper = Color(0xFFFFFFFF);
+    List<ll.LatLng> points, Structure structure, double width, Color brand) {
+  const paper = Color(0xFFFFFFFF);
   Polyline<Object> line(Color color, double width,
           {double border = 0,
           StrokePattern pattern = const StrokePattern.solid()}) =>
@@ -384,7 +471,7 @@ List<Polyline<Object>> _lineOf(
           pattern: pattern);
   return switch (structure) {
     Structure.tunnel => [
-        line(const Color(0xFFB8BFE4), width, border: 2),
+        line(Color.lerp(brand, paper, 0.7)!, width, border: 2),
         line(brand, width, pattern: StrokePattern.dashed(segments: const [16, 8])),
       ],
     Structure.existing => [
@@ -640,4 +727,180 @@ class _MeshPainter extends CustomPainter {
   @override
   bool shouldRepaint(_MeshPainter old) =>
       old.camera != camera || old.grid != grid;
+}
+
+/// ほかの路線の名前の札。押すと、その路線を開く。
+class _NameLayer extends StatelessWidget {
+  const _NameLayer(this.state, this.others);
+  final AtlasState state;
+  final List<(int, List<List<ll.LatLng>>)> others;
+
+  @override
+  Widget build(BuildContext context) {
+    final camera = MapCamera.of(context);
+    final view = (Offset.zero & camera.size).deflate(20);
+    final taken = <Rect>[];
+    final tags = <(int, String, ll.LatLng, Size)>[];
+    for (final (i, sections) in others) {
+      final name = lineName(state.company.lines[i].draft, i);
+      final text = TextPainter(
+          text: TextSpan(text: name, style: Km1Text.caption1),
+          textDirection: TextDirection.ltr,
+          maxLines: 1)
+        ..layout(maxWidth: 140);
+      final size = Size(text.width + 20, 24);
+      // 真ん中に近い区間から順に、画面の中で、ほかの札に重ならない所を探す
+      final order = [for (var k = 0; k < sections.length; k++) k]
+        ..sort((a, b) => (a - sections.length ~/ 2)
+            .abs()
+            .compareTo((b - sections.length ~/ 2).abs()));
+      for (final k in order.take(12)) {
+        final a = sections[k].first, b = sections[k].last;
+        final p = ll.LatLng(
+            (a.latitude + b.latitude) / 2, (a.longitude + b.longitude) / 2);
+        final o = camera.latLngToScreenOffset(p);
+        final box = Rect.fromCenter(
+            center: o, width: size.width + 4, height: size.height + 4);
+        if (!view.contains(o) || taken.any(box.overlaps)) continue;
+        taken.add(box);
+        tags.add((i, name, p, size));
+        break;
+      }
+    }
+    return MarkerLayer(markers: [
+      for (final (i, name, p, size) in tags)
+        Marker(
+          key: ValueKey('name$i'),
+          point: p,
+          width: size.width,
+          height: 44, // 見た目は 24 px、押せる範囲は 44 px
+          child: Semantics(
+            button: true,
+            label: '$name を開く',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => state.select(i),
+              child: Center(
+                child: Container(
+                  height: size.height,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  decoration: BoxDecoration(
+                    color: lineColor(i),
+                    borderRadius: BorderRadius.circular(Km1Radius.md),
+                    border: Border.all(color: const Color(0xFFFFFFFF), width: 2),
+                  ),
+                  child: ExcludeSemantics(
+                    child: Text(name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textScaler: TextScaler.noScaling,
+                        style: Km1Text.caption1
+                            .copyWith(color: const Color(0xFFFFFFFF))),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ]);
+  }
+}
+
+/// 走っている車両。時計が進むたびに、この絵だけを描き直す。
+class _VehicleLayer extends StatelessWidget {
+  const _VehicleLayer(this.state);
+  final AtlasState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final camera = MapCamera.of(context);
+    return MobileLayerTransformer(
+      child: IgnorePointer(
+        child: CustomPaint(
+          size: camera.size,
+          painter: VehiclePainter(state.operating, state.clock, camera),
+        ),
+      ),
+    );
+  }
+}
+
+/// 時刻 [minutes] に走っている便と、その場所。日をまたいで走る便も数える。
+Iterable<(Operating, Run, double)> runningAt(
+    List<Operating> lines, double minutes) sync* {
+  for (final o in lines) {
+    for (final r in o.result.timetable.runs) {
+      if (r.start > minutes && r.end < minutes + 1440) continue;
+      for (var t = minutes; t <= r.end; t += 1440) {
+        final place = r.placeAt(t);
+        if (place != null) yield (o, r, place);
+      }
+    }
+  }
+}
+
+class VehiclePainter extends CustomPainter {
+  VehiclePainter(this.lines, this.clock, this.camera) : super(repaint: clock);
+  final List<Operating> lines;
+  final Clock clock;
+  final MapCamera camera;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final view = (Offset.zero & size).inflate(20);
+    final edge = Paint()
+      ..color = const Color(0xFFFFFFFF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    final full = Paint()
+      ..color = const Color(0xFF1B1F27)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3;
+    final body = Paint();
+    for (final (o, r, place) in runningAt(lines, clock.minutes)) {
+      final i = place.floor().clamp(0, o.shapes.length - 1);
+      final part = place - i;
+      Offset at(double v) =>
+          camera.latLngToScreenOffset(toMap(o.shapes[i].at(v)));
+      final here = at(part);
+      if (!view.contains(here)) continue;
+      final ahead = at(math.min(1, part + 0.02)) - at(math.max(0, part - 0.02));
+      final turn = ahead.distance < 1e-6 ? 0.0 : ahead.direction;
+      canvas
+        ..save()
+        ..translate(here.dx, here.dy)
+        ..rotate(r.down ? turn : turn + math.pi)
+        // 左側を走る。上りと下りが重ならない
+        ..translate(0, -5);
+      body.color = lineColor(o.index);
+      final shape = switch (o.scenario.mode) {
+        Mode.rail => Path()
+          ..addRRect(RRect.fromRectAndRadius(
+              Rect.fromCenter(
+                  center: Offset.zero,
+                  width: r.express ? 18 : 13,
+                  height: 7),
+              const Radius.circular(2))),
+        Mode.bus => Path()
+          ..addRect(Rect.fromCenter(center: Offset.zero, width: 8, height: 8)),
+        Mode.air => Path()
+          ..moveTo(10, 0)
+          ..lineTo(-7, 7)
+          ..lineTo(-3, 0)
+          ..lineTo(-7, -7)
+          ..close(),
+      };
+      // 満員を超えている便は、黒い枠で太く囲む
+      if (o.loadAt(clock.minutes, place) > 1) canvas.drawPath(shape, full);
+      canvas
+        ..drawPath(shape, body)
+        ..drawPath(shape, edge)
+        ..restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(VehiclePainter old) =>
+      old.camera != camera || old.lines != lines;
 }

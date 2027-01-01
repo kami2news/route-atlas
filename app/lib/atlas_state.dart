@@ -44,9 +44,99 @@ class Spot {
   final int? section; // 路線の線を押したときの、区間の番号
 }
 
-/// 画面の状態。路線案の編集・取り消し・保存を受け持つ。
+/// 走っている 1 路線。地図の車両と、会社の合計に使う。
+class Operating {
+  Operating(this.index, this.line, this.scenario, this.result, this.shapes,
+      this.settled);
+  final int index; // 会社の中の番号
+  final CompanyLine line;
+  final Scenario scenario;
+  final Result result;
+  final List<Shape> shapes; // 区間ごとの道すじ
+  final double settled; // 客の定着の割合
+
+  late final _trips = tripsByHour(scenario.mode);
+  late final _demand = demandByHour(scenario.mode);
+
+  /// 1 本の乗車率。[minutes] は 0 時からの分、[place] は [Run.placeAt] の値。
+  double loadAt(double minutes, double place) {
+    final h = ((minutes / 60).floor() - firstHour).clamp(0, _trips.length - 1);
+    final trips = result.timetable.trips * _trips[h];
+    if (trips <= 0 || result.sectionRiders.isEmpty) return 0;
+    final i = place.floor().clamp(0, result.sectionRiders.length - 1);
+    return result.sectionRiders[i] / 2 * settled * _demand[h] /
+        (trips * scenario.seats);
+  }
+}
+
+/// 区間の折れ線。長さの割合から場所を引く。
+class Shape {
+  Shape(this.points) {
+    for (var i = 1; i < points.length; i++) {
+      _at.add(_at.last + points[i - 1].kmTo(points[i]));
+    }
+  }
+  final List<LatLon> points;
+  final _at = [0.0];
+
+  LatLon at(double part) {
+    final want = part.clamp(0.0, 1.0) * _at.last;
+    for (var i = 1; i < points.length; i++) {
+      if (want <= _at[i]) {
+        final len = _at[i] - _at[i - 1];
+        final t = len <= 0 ? 0.0 : (want - _at[i - 1]) / len;
+        final a = points[i - 1], b = points[i];
+        return LatLon(
+            a.lat + (b.lat - a.lat) * t, a.lon + (b.lon - a.lon) * t);
+      }
+    }
+    return points.last;
+  }
+}
+
+/// 地図の上の時計。描き直しを地図の車両だけにするため、[AtlasState] と分けてある。
+class Clock extends ChangeNotifier {
+  static const first = 300.0, last = 1500.0; // 5 時から 25 時まで
+  static const speeds = [1, 5, 15]; // 実際の 1 秒で進む分
+
+  double minutes = 8 * 60;
+  bool playing = false;
+  int speed = 1;
+
+  void set(double v) {
+    minutes = v.clamp(first, last);
+    notifyListeners();
+  }
+
+  void toggle() {
+    playing = !playing;
+    notifyListeners();
+  }
+
+  void setSpeed(int v) {
+    speed = v;
+    notifyListeners();
+  }
+
+  void tick(double seconds) {
+    minutes += seconds * speed;
+    while (minutes >= last) {
+      minutes -= last - first;
+    }
+    notifyListeners();
+  }
+}
+
+/// 画面の状態。会社と、路線案の編集・取り消し・保存を受け持つ。
 class AtlasState extends ChangeNotifier {
   AtlasState(this.data);
+
+  final clock = Clock();
+  Company company =
+      Company(lines: [CompanyLine(draft: Scenario.initial(Mode.rail))]);
+  int current = 0; // 編集している路線
+  bool atCompany = false; // 列に、会社の画面を出しているか
+  String? companyError; // 読めなかったときの説明
 
   final AtlasData data;
   Scenario _now = Scenario.initial(Mode.rail);
@@ -67,25 +157,58 @@ class AtlasState extends ChangeNotifier {
 
   // ---- 起動・保存 ----
 
-  Future<void> restore({Scenario? opened}) async {
+  Future<void> restore({Scenario? opened, Company? company}) async {
     try {
       final store = _store = await SharedPreferences.getInstance();
       for (final text in store.getStringList('saved') ?? const <String>[]) {
         final s = Scenario.fromLink(text);
         if (s != null) saved.add(s);
       }
-      final draft = store.getString('draft');
-      if (draft != null) _now = Scenario.fromLink(draft) ?? _now;
+      final text = store.getString('company');
+      if (text != null) {
+        try {
+          _take(Company.fromJson(jsonDecode(text) as Map<String, dynamic>),
+              store.getInt('current') ?? 0);
+        } catch (_) {
+          // 読めない記録は、消さずに別の名前で残す
+          await store.setString('company-broken', text);
+          companyError = '前回の会社を読み込めませんでした。新しい会社で始めています。';
+        }
+      } else {
+        // 0.5 までの、描きかけの 1 路線
+        final draft = store.getString('draft');
+        final old = draft == null ? null : Scenario.fromLink(draft);
+        if (old != null) _take(Company(lines: [CompanyLine(draft: old)]), 0);
+      }
     } catch (_) {
       storageFailed = true; // 保存できない環境でも、試算は使える
     }
-    if (opened != null) _now = opened;
+    if (company != null) {
+      _take(company, 0);
+      atCompany = true;
+    }
+    if (opened != null) _add(opened);
     drawing = _now.stops.length < 2;
     notifyListeners();
   }
 
+  void _take(Company c, int index) {
+    company = c.lines.isEmpty
+        ? c.copyWith(lines: [CompanyLine(draft: Scenario.initial(Mode.rail))])
+        : c;
+    current = index.clamp(0, company.lines.length - 1);
+    _now = company.lines[current].draft;
+    _undo.clear();
+    _redo.clear();
+    _base = spot = null;
+    placing = const Append();
+  }
+
   void _write() {
-    _store?.setString('draft', _now.toLink());
+    company = company.withLine(
+        current, company.lines[current].copyWith(draft: _now));
+    _store?.setString('company', jsonEncode(company.toJson()));
+    _store?.setInt('current', current);
     _store?.setStringList('saved', [for (final s in saved) s.toLink()]);
   }
 
@@ -122,6 +245,27 @@ class AtlasState extends ChangeNotifier {
       ]);
 
   List<Scenario> get _exported => saved.isEmpty ? [_now] : saved;
+
+  String exportCompany() => const JsonEncoder.withIndent('  ').convert({
+        'app': 'route-atlas',
+        'version': 1,
+        'company': company.toJson(),
+      });
+
+  /// 会社のファイルなら、いまの会社と入れ替えて true を返す。
+  bool importCompany(String text) {
+    final root = jsonDecode(text);
+    if (root is! Map || root['company'] is! Map) return false;
+    final Company read;
+    try {
+      read = Company.fromJson(
+          (root['company'] as Map).cast<String, dynamic>());
+    } catch (_) {
+      throw const FormatException('会社の内容を読み取れません');
+    }
+    openCompany(read);
+    return true;
+  }
 
   /// 読み込んだ路線の数を返す。形式が違えば [FormatException]。
   int importJson(String text) {
@@ -175,8 +319,34 @@ class AtlasState extends ChangeNotifier {
   /// 直前の変更の前の結果。交通機関ごと変えたときや、開き直したときは null。
   Result? get before {
     final b = _base;
-    return b == null || b.mode != _now.mode ? null : resultOf(b);
+    return b == null || b.mode != _now.mode
+        ? null
+        : resultOf(b, as: current);
   }
+
+  /// 急行の本数。通過する停留所がまだなければ、乗り降りの少ない所を通過にする。
+  void setExpress(int trips, {bool merge = false}) {
+    var next = _now.copyWith(express: trips);
+    final r = result;
+    final n = next.stops.length;
+    if (trips > 0 && r != null && n > 2 && !next.stops.any((p) => p.local)) {
+      final inner = [for (var i = 1; i < n - 1; i++) r.stopUse[i]]..sort();
+      final middle = inner[(inner.length - 1) ~/ 2];
+      next = next.copyWith(stops: [
+        for (final (i, p) in next.stops.indexed)
+          i > 0 && i < n - 1 && r.stopUse[i] <= middle
+              ? p.copyWith(local: true)
+              : p
+      ]);
+    }
+    edit(next, merge: merge);
+  }
+
+  void setLocal(int i, bool local) =>
+      _setStops([..._now.stops]..[i] = _now.stops[i].copyWith(local: local));
+
+  void setSiding(int i, bool on) =>
+      _setStops([..._now.stops]..[i] = _now.stops[i].copyWith(siding: on));
 
   void undo() {
     if (_undo.isEmpty) return;
@@ -198,12 +368,191 @@ class AtlasState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 路線を開く。いまの路線が空ならそこに入れ、そうでなければ会社に足す。
   void open(Scenario s) {
-    placing = const Append();
-    drawing = s.stops.length < 2;
-    edit(s);
+    atCompany = false;
+    _add(s);
     _base = null;
+    drawing = _now.stops.length < 2;
+    _write();
+    notifyListeners();
   }
+
+  void _add(Scenario s) {
+    // 同じ路線が既にあれば、それを選ぶ
+    final text = s.toLink();
+    final same = company.lines.indexWhere((l) => l.draft.toLink() == text);
+    if (same >= 0) {
+      _choose(same);
+      return;
+    }
+    final line = company.lines[current];
+    if (_now.stops.length >= 2 || line.open != null) {
+      if (company.lines.length >= Company.maxLines) return;
+      company =
+          company.copyWith(lines: [...company.lines, CompanyLine(draft: s)]);
+      _choose(company.lines.length - 1);
+    } else {
+      _undo.add(_now);
+      _redo.clear();
+      _now = s;
+      placing = const Append();
+      spot = null;
+      company = company.withLine(current, line.copyWith(draft: s));
+    }
+  }
+
+  // ---- 会社 ----
+
+  void _choose(int i) {
+    current = i;
+    _now = company.lines[i].draft;
+    _undo.clear();
+    _redo.clear();
+    _base = spot = null;
+    placing = const Append();
+    drawing = _now.stops.length < 2;
+  }
+
+  bool get full => company.lines.length >= Company.maxLines;
+
+  /// 路線を選んで、その画面を開く。
+  void select(int i) {
+    _choose(i);
+    atCompany = false;
+    _write();
+    notifyListeners();
+  }
+
+  void showCompany(bool on) {
+    atCompany = on;
+    spot = null;
+    placing = const Append();
+    notifyListeners();
+  }
+
+  void addLine() {
+    if (full) return;
+    final empty =
+        company.lines.indexWhere((l) => l.draft.stops.isEmpty && l.open == null);
+    if (empty < 0) {
+      company = company.copyWith(lines: [
+        ...company.lines,
+        CompanyLine(draft: Scenario.initial(Mode.rail)),
+      ]);
+    }
+    select(empty < 0 ? company.lines.length - 1 : empty);
+  }
+
+  void removeLine(int i) {
+    final lines = [...company.lines]..removeAt(i);
+    _take(company.copyWith(lines: lines), i < current ? current - 1 : current);
+    _write();
+    notifyListeners();
+  }
+
+  void renameCompany(String name) {
+    company = company.copyWith(name: name);
+    _write();
+    notifyListeners();
+  }
+
+  void openCompany(Company c) {
+    _take(c, 0);
+    atCompany = true;
+    companyError = null;
+    _write();
+    notifyListeners();
+  }
+
+  /// 経営を始める。引いてある路線は、まだ着工していない計画として持ち越す。
+  void startManaging({required double cash, required double publicShare}) {
+    final lines = [
+      for (final l in company.lines) CompanyLine(draft: l.draft),
+    ];
+    _take(
+        Company(
+            name: company.name, managed: true, cash: cash,
+            publicShare: publicShare, lines: lines),
+        current);
+    _write();
+    notifyListeners();
+  }
+
+  void stopManaging() {
+    _take(Company(name: company.name, lines: company.lines), current);
+    _write();
+    notifyListeners();
+  }
+
+  /// 編集中の路線を着工する、または変更を反映するときのお金。
+  Quote? get quote {
+    final line = company.lines[current];
+    final now = result;
+    if (!company.managed || now == null) return null;
+    return quoteFor(company, line, now,
+        line.open == null ? null : resultOf(line.open!, as: current));
+  }
+
+  void build() {
+    final q = quote;
+    if (q == null) return;
+    company = company.build(current, q);
+    _undo.clear();
+    _redo.clear();
+    _base = null;
+    _write();
+    notifyListeners();
+  }
+
+  /// 走っている路線の内容に戻す。
+  void discardChanges() {
+    final open = company.lines[current].open;
+    if (open != null) edit(open);
+  }
+
+  void advance(int months) {
+    if (!company.managed) return;
+    for (var k = 0; k < months; k++) {
+      _operating = null; // この月に開業した路線を数え直す
+      final by = {for (final o in operating) o.index: o.result};
+      company = company.advance(
+          [for (var i = 0; i < company.lines.length; i++) by[i]]);
+    }
+    _write();
+    notifyListeners();
+  }
+
+  List<Operating>? _operating;
+
+  @override
+  void notifyListeners() {
+    _operating = null;
+    super.notifyListeners();
+  }
+
+  /// 走っている路線。
+  List<Operating> get operating => _operating ??= [
+        for (final (i, l) in company.lines.indexed)
+          if (company.runs(l))
+            if (company.running(l) case final s?)
+              Operating(
+                  i, l, s, resultOf(s, as: i)!,
+                  [
+                    for (final (k, p) in pathsOf(s).indexed)
+                      Shape(p?.points ?? [s.stops[k].at, s.stops[k + 1].at])
+                  ],
+                  company.settled(l)),
+      ];
+
+  /// [index] 番の路線から見た、自分のほかの鉄道の駅。走っている路線だけを数える。
+  List<OwnStation> _linked(int index) => [
+        for (final (i, l) in company.lines.indexed)
+          if (i != index && company.runs(l))
+            if (company.running(l) case final s? when s.mode == Mode.rail)
+              for (final (k, daily) in _siteOf(s).use.indexed)
+                OwnStation(s.stops[k].at, daily, '自分の路線 $i'),
+      ];
 
   void setDrawing(bool on) {
     drawing = on;
@@ -249,7 +598,16 @@ class AtlasState extends ChangeNotifier {
   }
 
   /// 地図を押したとき。[section] は、路線の線を押したときの区間の番号。
-  void press(LatLon at, double snapKm, int? section) {
+  /// [line] は、ほかの路線の線を押したときの、会社の中の番号。
+  void press(LatLon at, double snapKm, int? section, {int? line}) {
+    if (atCompany) {
+      if (line != null) select(line);
+      return;
+    }
+    if (!drawing && placing is Append && section == null && line != null) {
+      select(line);
+      return;
+    }
     if (drawing || placing is! Append) {
       if (section != null && placing is Append) {
         placing = InsertAfter(section);
@@ -435,22 +793,44 @@ class AtlasState extends ChangeNotifier {
   final _sites = <String, Site>{};
   final _results = <String, Result>{};
 
-  Site _siteOf(Scenario s) {
+  Site _siteOf(Scenario s, [List<OwnStation> linked = const []]) {
     final key = '${s.mode.name}/${s.line}/'
         '${s.stops.map((p) => '${p.at.lat},${p.at.lon}'
-            '${s.mode == Mode.bus ? p.via.map((v) => '>${v.lat},${v.lon}').join() : ''}').join(' ')}';
-    if (_sites.length > 50) _sites.clear();
+            '${s.mode == Mode.bus ? p.via.map((v) => '>${v.lat},${v.lon}').join() : ''}').join(' ')}'
+        '/${linked.map((o) => '${o.at.lat},${o.at.lon},${o.daily.round()}').join(' ')}';
+    if (_sites.length > 300) _sites.clear();
     return _sites[key] ??=
-        Site.of(data.model, s.mode, s.stops, exclude: s.line);
+        Site.of(data.model, s.mode, s.stops,
+            exclude: s.line, linked: linked);
   }
 
-  Result? resultOf(Scenario s) {
+  final _tables = <String, Timetable>{};
+  final _siteIds = Expando<int>();
+  var _nextSite = 0;
+
+  /// [as] は、会社の何番の路線とみなすか。渡すと、自分のほかの路線とのつながりを数える。
+  Result? resultOf(Scenario s, {int? as}) {
     if (s.stops.length < 2) return null;
-    if (_results.length > 300) _results.clear();
-    return _results[s.toLink()] ??=
-        simulate(data.model,
-            s.serviceOn([for (final p in pathsOf(s)) p?.km]),
-            site: _siteOf(s));
+    final linked =
+        as == null || s.mode != Mode.rail ? const <OwnStation>[] : _linked(as);
+    final site = _siteOf(s, linked);
+    if (_results.length > 600) _results.clear();
+    if (_tables.length > 300) _tables.clear();
+    final id = _siteIds[site] ??= _nextSite++;
+    return _results['${s.toLink()}/$id'] ??= () {
+      final service = s.serviceOn([for (final p in pathsOf(s)) p?.km]);
+      // 時刻は運賃や定員で変わらないので、使い回す
+      final plain = s.copyWith(
+          name: '', fare: 0, farePerKm: 0, seats: 1, okuPerKm: () => null,
+          structure: Scenario.structuresOf(s.mode).first);
+      return simulate(data.model, service,
+          site: site,
+          timetable: _tables[plain.toLink()] ??= buildTimetable(service, [
+            for (var i = 0; i < s.stops.length - 1; i++)
+              service.sectionKm![i] ??
+                  sectionLength(s.mode, s.stops[i], s.stops[i + 1].at)
+          ]));
+    }();
   }
 
   final _paths = <String, SectionPath?>{};
@@ -479,11 +859,13 @@ class AtlasState extends ChangeNotifier {
     });
   }
 
-  Result? get result => resultOf(_now);
+  Result? get result => resultOf(_now, as: current);
 
   /// 停留所の組ごとの 1 日の乗車人数（両方向の合計）。
   List<List<double>> pairsOf(Scenario s, Result r) =>
-      pairRiders(_siteOf(s), s.service, r);
+      pairRiders(
+          _siteOf(s, s.mode == Mode.rail ? _linked(current) : const []),
+          s.service, r);
 
   /// もとにした実在の路線。駅を動かしていなければ、実績と比べられる。
   ExistingLine? get source => _now.line == null

@@ -24,13 +24,14 @@ class TrackShape {
 /// アプリが読む全国のデータ。
 class AtlasData {
   AtlasData._(this.model, this.stations, this.tracks, this.existing,
-      this.samples);
+      this.samples, this.sampleCompany);
 
   final DemandModel model;
   final List<Station> stations;
   final List<TrackShape> tracks;
   final List<ExistingLine> existing;
   final List<Scenario> samples;
+  final Company sampleCompany;
 
   late final router = TrackRouter(() {
     final shapes = <String, List<List<LatLon>>>{};
@@ -80,6 +81,7 @@ class AtlasData {
       json('model.json'), json('rail.json'), json('bus_air.json'),
       json('airports.json'), json('stations.json'), json('lines.json'),
       json('existing.json'), json('samples.json'),
+      json('company.json'),
     ]);
     return AtlasData._(
       DemandModel.fromJson(
@@ -112,6 +114,7 @@ class AtlasData {
         for (final s in (parts[7] as List).cast<Map<String, dynamic>>())
           Scenario.fromJson(s),
       ],
+      Company.fromJson(parts[8] as Map<String, dynamic>),
     );
   }
 

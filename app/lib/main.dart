@@ -1,5 +1,5 @@
 // 設計メモ（KM1 AGENTS.md 2.3）
-//   主役        = 引いた路線の 1 日の乗車人数（推計）
+//   主役        = 引いた路線の 1 日の乗車人数（推計）。会社の画面では全路線の合計
 //   主役の見せ方 = 大きな数字（Km1Figure）
 //   次の一歩    = 地図を押して停留所を置く（空のときは「見本か実在の路線を開く」）
 //   画面の型    = 地図 ＋ 詳細の列（スマホは上下）
@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'atlas_data.dart';
 import 'atlas_state.dart';
+import 'clock_bar.dart';
 import 'format.dart';
 import 'map_view.dart';
 import 'panel.dart';
@@ -43,15 +44,16 @@ class AtlasScreen extends StatefulWidget {
 
 class _AtlasScreenState extends State<AtlasScreen> {
   late final Future<AtlasState> _state = _load();
-  final _map = MapController();
+  final _controller = MapController();
   final _query = Uri.base.queryParameters;
 
   Future<AtlasState> _load() async {
     final data = await AtlasData.load();
     final state = AtlasState(data);
-    // ?r= 共有リンク、?demo=1 見本
+    // ?r= 共有リンク、?demo=1 見本の路線、?company=1 見本の会社
     final shared = _query['r'];
     await state.restore(
+        company: _query['company'] == '1' ? data.sampleCompany : null,
         opened: shared != null
             ? Scenario.fromLink(shared)
             : _query['demo'] == '1'
@@ -61,16 +63,20 @@ class _AtlasScreenState extends State<AtlasScreen> {
   }
 
   void _fit(AtlasState state) {
-    final fit = fitOf(state.now.stops);
-    if (fit != null) _map.fitCamera(fit);
+    final fit = fitOf(state.atCompany
+        ? companyStops(state.company)
+        : state.now.stops);
+    if (fit != null) _controller.fitCamera(fit);
   }
 
   Future<void> _search(AtlasState state) async {
     final hit = await showStationSearch(context, state);
     if (hit == null) return;
     final (s, add) = hit;
-    _map.move(ll.LatLng(s.at.lat, s.at.lon), 13);
-    if (add) state.addStop(Stop(s.name, s.at));
+    _controller.move(ll.LatLng(s.at.lat, s.at.lon), 13);
+    if (!add) return;
+    if (state.atCompany) state.showCompany(false);
+    state.addStop(Stop(s.name, s.at));
   }
 
   /// 入力欄に文字を打っているときは、入力欄の取り消しを優先する（Flutter が先に受け取る）。
@@ -123,10 +129,39 @@ class _AtlasScreenState extends State<AtlasScreen> {
 
   Widget _screen(BuildContext context, AtlasState state) =>
       LayoutBuilder(builder: (context, size) {
-        final map = Stack(children: [
+        final map = Column(children: [
+          Expanded(child: _map(context, state)),
+          ClockBar(state),
+        ]);
+        final panel = AtlasPanel(
+          state: state,
+          onPicked: () => _fit(state),
+          initialTab: PanelTab.values.asNameMap()[_query['tab']] ??
+              PanelTab.result,
+        );
+        if (size.maxWidth >= 900) {
+          return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(child: map),
+            SizedBox(width: 420, child: panel),
+          ]);
+        }
+        return Column(children: [
+          SizedBox(height: size.maxHeight * _mapShare, child: map),
+          _SplitHandle(
+            onDrag: (dy) => setState(() => _mapShare =
+                (_mapShare + dy / size.maxHeight).clamp(0.2, 0.8)),
+            // 押すだけでも、地図を広げたり戻したりできる
+            onTap: () =>
+                setState(() => _mapShare = _mapShare > 0.55 ? 0.42 : 0.7),
+          ),
+          Expanded(child: panel),
+        ]);
+      });
+
+  Widget _map(BuildContext context, AtlasState state) => Stack(children: [
           AtlasMap(
             state: state,
-            controller: _map,
+            controller: _controller,
             onStop: (i) => showStop(context, state, i),
             onBend: (section, i) => showBend(context, state, section, i),
           ),
@@ -138,7 +173,7 @@ class _AtlasScreenState extends State<AtlasScreen> {
                 spacing: Km1Space.sm,
                 runSpacing: Km1Space.sm,
                 children: [
-                  _OnMap(
+                  if (!state.atCompany) _OnMap(
                     child: Km1Segmented<bool>(
                       label: '地図を押したときの働き',
                       value: state.drawing,
@@ -152,9 +187,11 @@ class _AtlasScreenState extends State<AtlasScreen> {
                   _MapButtons(
                     onSearch: () => _search(state),
                     onLayers: () => showLayers(context, state),
-                    onFit: state.now.stops.isEmpty ? null : () => _fit(state),
-                    onUndo: state.canUndo ? state.undo : null,
-                    onRedo: state.canRedo ? state.redo : null,
+                    onFit: state.atCompany || state.now.stops.isNotEmpty
+                        ? () => _fit(state)
+                        : null,
+                    onUndo: !state.atCompany && state.canUndo ? state.undo : null,
+                    onRedo: !state.atCompany && state.canRedo ? state.redo : null,
                   ),
                 ]),
           ),
@@ -173,30 +210,6 @@ class _AtlasScreenState extends State<AtlasScreen> {
               child: _SpotCard(state),
             ),
         ]);
-        final panel = AtlasPanel(
-          state: state,
-          onPicked: () => _fit(state),
-          initialTab: PanelTab.values.asNameMap()[_query['tab']] ??
-              PanelTab.result,
-        );
-        if (size.maxWidth >= 900) {
-          return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Expanded(child: map),
-            SizedBox(width: 420, child: panel),
-          ]);
-        }
-        return Column(children: [
-          SizedBox(height: size.maxHeight * _mapShare, child: map),
-          _SplitHandle(
-            onDrag: (dy) => setState(() => _mapShare =
-                (_mapShare + dy / size.maxHeight).clamp(0.15, 0.8)),
-            // 押すだけでも、地図を広げたり戻したりできる
-            onTap: () =>
-                setState(() => _mapShare = _mapShare > 0.55 ? 0.42 : 0.7),
-          ),
-          Expanded(child: panel),
-        ]);
-      });
 }
 
 /// スマホで、地図と列の境目を動かすつまみ。
