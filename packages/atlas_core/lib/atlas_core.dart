@@ -10,3 +10,5 @@ export 'src/rail_demand.dart';
 export 'src/scenario.dart';
 export 'src/existing_line.dart';
 export 'src/track_router.dart';
+export 'src/timetable.dart';
+export 'src/company.dart';

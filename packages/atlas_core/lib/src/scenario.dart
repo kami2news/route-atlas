@@ -19,6 +19,8 @@ class Scenario {
     this.okuPerKm,
     this.line,
     this.follow = false,
+    this.single = false,
+    this.express = 0,
   });
 
   /// 交通機関ごとの初期値。
@@ -66,6 +68,8 @@ class Scenario {
           j['okuPerKm'] == null ? null : number('okuPerKm', 0, 0, 5000),
       line: j['line'] as String?,
       follow: j['follow'] == true,
+      single: j['single'] == true && mode == Mode.rail,
+      express: mode == Mode.air ? 0 : number('express', 0, 0, 1000).round(),
     );
   }
 
@@ -104,13 +108,17 @@ class Scenario {
             ? null
             : structuresOf(mode)
                 .where((s) => s.name == more['structure'])
-                .firstOrNull);
+                .firstOrNull,
+        siding: more['siding'] is bool ? more['siding'] as bool : null,
+        local: more['local'] == true);
   }
 
   /// 終点には次の区間がないので、区間の性質を消しておく。
   static List<Stop> tidy(List<Stop> stops) => [
         for (final (i, s) in stops.indexed)
-          i == stops.length - 1 ? Stop(s.name, s.at) : s
+          i == stops.length - 1
+              ? s.copyWith(via: const [], structure: () => null)
+              : s
       ];
 
   static List<Structure> structuresOf(Mode mode) => switch (mode) {
@@ -131,6 +139,8 @@ class Scenario {
   final double? okuPerKm; // null なら造りごとの目安
   final String? line; // もとにした実在の路線
   final bool follow; // 今ある線路に沿わせる
+  final bool single; // 単線
+  final int express; // 便数のうち、急行の本数
 
   Service get service => serviceOn(null);
 
@@ -138,12 +148,13 @@ class Scenario {
         mode: mode, stops: stops, tripsPerDay: trips, seats: seats,
         fareYen: fare, farePerKmYen: farePerKm, speedKmh: speed,
         structure: structure, okuPerKm: okuPerKm, sectionKm: sectionKm,
+        single: single, express: express,
       );
 
   Scenario copyWith({
     String? name, Structure? structure, List<Stop>? stops, int? trips,
     int? seats, double? fare, double? farePerKm, double? speed,
-    double? Function()? okuPerKm, bool? follow,
+    double? Function()? okuPerKm, bool? follow, bool? single, int? express,
   }) =>
       Scenario(
         name: name ?? this.name,
@@ -158,6 +169,8 @@ class Scenario {
         okuPerKm: okuPerKm == null ? this.okuPerKm : okuPerKm(),
         line: line,
         follow: follow ?? this.follow,
+        single: single ?? this.single,
+        express: express ?? this.express,
       );
 
   Map<String, dynamic> toJson() => {
@@ -168,13 +181,18 @@ class Scenario {
           for (final s in stops)
             [
               s.name, _round(s.at.lat), _round(s.at.lon),
-              if (s.via.isNotEmpty || s.structure != null)
+              if (s.via.isNotEmpty ||
+                  s.structure != null ||
+                  s.siding != null ||
+                  s.local)
                 {
                   if (s.via.isNotEmpty)
                     'via': [
                       for (final p in s.via) [_round(p.lat), _round(p.lon)]
                     ],
                   if (s.structure != null) 'structure': s.structure!.name,
+                  if (s.siding != null) 'siding': s.siding,
+                  if (s.local) 'local': true,
                 },
             ]
         ],
@@ -186,6 +204,8 @@ class Scenario {
         if (okuPerKm != null) 'okuPerKm': okuPerKm,
         if (line != null) 'line': line,
         if (follow) 'follow': true,
+        if (single) 'single': true,
+        if (express > 0) 'express': express,
       };
 
   /// 共有の URL に入れる文字列。

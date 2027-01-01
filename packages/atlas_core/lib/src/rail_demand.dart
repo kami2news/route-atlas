@@ -4,6 +4,14 @@ import 'demand.dart' show Airport;
 import 'geo.dart';
 import 'population.dart';
 
+/// 自分の会社の、ほかの鉄道路線の駅。実在の駅と同じように、乗り継ぎの相手として数える。
+class OwnStation {
+  const OwnStation(this.at, this.daily, this.line);
+  final LatLon at;
+  final double daily; // 1 日の乗降人数
+  final String line;
+}
+
 /// 全国の駅の実績から学習した、鉄道の駅の乗降人数の推計。
 /// 説明変数の作り方は tools/calibrate.py の features_for と同じにする。
 class RailDemand {
@@ -37,17 +45,18 @@ class RailDemand {
   /// 停車する順の [stops] について、駅ごとの 1 日の乗降人数を推計する。
   /// [exclude] は周りの駅から除く路線名（実在の路線で確かめるときに使う）。
   List<double> estimate(PopulationGrid grid, List<LatLon> stops,
-      {String? exclude}) {
+      {String? exclude, List<OwnStation> linked = const []}) {
     final daily = [
-      for (final row in _features(grid, stops, exclude)) _predict(row)
+      for (final row in _features(grid, stops, exclude, linked)) _predict(row)
     ];
-    _addAirports(daily, stops, exclude);
+    _addAirports(daily, stops, exclude, linked);
     return daily;
   }
 
   /// 大きな空港のいちばん近くの駅に、空港の旅客の一定割合を足す。
   /// 空港に来ている鉄道が他にもあれば、その数で等分する。
-  void _addAirports(List<double> daily, List<LatLon> stops, String? exclude) {
+  void _addAirports(List<double> daily, List<LatLon> stops, String? exclude,
+      List<OwnStation> linked) {
     final reach = (_airport['km'] as num).toDouble();
     for (final a in airports) {
       if (a.yearly < (_airport['min'] as num)) continue;
@@ -59,6 +68,8 @@ class RailDemand {
       final lines = {
         for (final (cell, _) in _index.within(a.at, reach))
           _stations[cell.population.toInt()].line,
+        for (final o in linked)
+          if (o.at.kmTo(a.at) <= reach) o.line,
       }..removeWhere((l) => l == exclude || l.contains('新幹線'));
       daily[best] += (_airport['share'] as num) *
           a.yearly / 365 / (lines.length + 1);
@@ -109,7 +120,8 @@ class RailDemand {
   }
 
   List<List<double>> _features(
-      PopulationGrid grid, List<LatLon> stops, String? exclude) {
+      PopulationGrid grid, List<LatLon> stops, String? exclude,
+      List<OwnStation> linked) {
     final n = stops.length;
     final (near, wide) = _catchment(grid, stops);
     final (jobNear, jobWide) = _catchment(jobs, stops);
@@ -119,14 +131,19 @@ class RailDemand {
     for (var i = 0; i < n; i++) {
       final ring = [0.0, 0.0, 0.0];
       var reach = 0.0, far = 0.0;
+      void count(double daily, double d) {
+        if (d <= 5) ring[d <= 0.4 ? 0 : d <= 1.5 ? 1 : 2] += daily;
+        reach += daily * math.exp(-d / 3);
+        far += daily * math.exp(-d / 10);
+      }
+
       for (final (cell, d) in _index.within(stops[i], 30)) {
         final s = _stations[cell.population.toInt()];
-        if (s.line == exclude) continue;
-        if (d <= 5) {
-          ring[d <= 0.4 ? 0 : d <= 1.5 ? 1 : 2] += s.daily;
-        }
-        reach += s.daily * math.exp(-d / 3);
-        far += s.daily * math.exp(-d / 10);
+        if (s.line != exclude) count(s.daily, d);
+      }
+      for (final o in linked) {
+        final d = o.at.kmTo(stops[i]);
+        if (d <= 30) count(o.daily, d);
       }
       var city = 0.0;
       for (final (cell, d) in grid.within(stops[i], 15)) {

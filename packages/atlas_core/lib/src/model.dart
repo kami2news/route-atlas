@@ -3,20 +3,26 @@ import 'dart:math' as math;
 import 'assumptions.dart';
 import 'demand.dart';
 import 'geo.dart';
+import 'timetable.dart';
 
 /// 停留所。[via] と [structure] は、ここから次の停留所までの区間の性質。
 class Stop {
-  const Stop(this.name, this.at, {this.via = const [], this.structure});
+  const Stop(this.name, this.at,
+      {this.via = const [], this.structure, this.siding, this.local = false});
   final String name;
   final LatLon at;
   final List<LatLon> via; // 途中の曲がり角
   final Structure? structure; // null なら路線全体と同じ造り
+  final bool? siding; // 行き違い・追い越しができるか。null なら、単線はできる、複線はできない
+  final bool local; // 急行が通過する
 
   Stop copyWith({String? name, LatLon? at, List<LatLon>? via,
-          Structure? Function()? structure}) =>
+          Structure? Function()? structure, bool? siding, bool? local}) =>
       Stop(name ?? this.name, at ?? this.at,
           via: via ?? this.via,
-          structure: structure == null ? this.structure : structure());
+          structure: structure == null ? this.structure : structure(),
+          siding: siding ?? this.siding,
+          local: local ?? this.local);
 }
 
 /// 区間の道のり。曲がり角があれば折れ線の長さ。直線に一定の倍率を掛けた値より短くはしない。
@@ -45,6 +51,8 @@ class Service {
     this.okuPerKm,
     this.operatingHours = 18,
     this.sectionKm,
+    this.single = false,
+    this.express = 0,
   });
 
   final Mode mode;
@@ -61,12 +69,28 @@ class Service {
   /// 区間ごとの道のり。null の区間は、直線距離に一定の倍率を掛ける。
   final List<double?>? sectionKm;
 
+  final bool single; // 単線（鉄道だけ）
+  final int express; // 便数のうち、急行の本数（片道・1 日）
+
+  /// 1 編成の両数。費用と車両の値段の単位で、航空は席数。
+  int get carsPerUnit => switch (mode) {
+        Mode.rail => math.max(1, (seats / Assumptions.seatsPerCar).round()),
+        Mode.bus => 1,
+        Mode.air => seats,
+      };
+
+  int get expressPerDay => mode == Mode.air || !stops.any((p) => p.local)
+      ? 0
+      : math.min(express, tripsPerDay);
+  bool canPass(int i) => stops[i].siding ?? single;
+
   double fareFor(double km) => fareYen + farePerKmYen * km;
 
   /// [i] 番目の区間の造りと、1 km あたりの建設費（億円）。
   Structure structureOf(int i) => stops[i].structure ?? structure;
   double okuPerKmOf(int i) =>
-      stops[i].structure?.okuPerKm ?? okuPerKm ?? structure.okuPerKm;
+      (stops[i].structure?.okuPerKm ?? okuPerKm ?? structure.okuPerKm) *
+      (single ? Assumptions.singleTrackCost : 1);
 }
 
 class Result {
@@ -85,6 +109,7 @@ class Result {
     required this.operatingCostYen,
     required this.constructionOku,
     required this.parallelRiders,
+    required this.timetable,
   });
 
   final double demand; // 乗りたい人（人／日）
@@ -101,6 +126,7 @@ class Result {
   final double operatingCostYen; // 1 日（建設費は含まない）
   final double constructionOku; // 億円
   final double parallelRiders; // 今ある 1 本の路線でも行ける移動の人数
+  final Timetable timetable;
 
   double get balanceYenPerYear => (revenueYen - operatingCostYen) * 365;
 
@@ -125,10 +151,10 @@ class Site {
 
   /// [exclude] は、実在の路線を試すときに周りの路線から除く、その路線の名前。
   factory Site.of(DemandModel model, Mode mode, List<Stop> stops,
-      {String? exclude}) {
+      {String? exclude, List<OwnStation> linked = const []}) {
     final at = [for (final s in stops) s.at];
     return Site(
-      typical: model.typical(mode, at, exclude: exclude, via: [
+      typical: model.typical(mode, at, exclude: exclude, linked: linked, via: [
         for (final s in stops) s.via,
       ]),
       parallel: mode == Mode.air
@@ -137,6 +163,14 @@ class Site {
     );
   }
 
+  /// 停留所ごとの、ふつうの運行での乗降人数。
+  List<double> get use => [
+        for (var i = 0; i < typical.length; i++)
+          [
+            for (var j = 0; j < typical.length; j++) typical[i][j] + typical[j][i]
+          ].fold(0.0, (a, b) => a + b)
+      ];
+
   final List<List<double>> typical; // ふつうの運行での移動（人 / 日）
   final List<Set<String>> parallel; // 停留所の近くを通る今の鉄道
 }
@@ -144,23 +178,66 @@ class Site {
 /// 「ふつうの運行」に比べて、どれだけ使われるか（1 が同じ、最大で 2）。
 /// 待ち時間・乗車時間・運賃の差を分に換算する。運賃を上げ続けると 0 に近づく。
 /// [refKm] は、遠回りをしないときの道のり。省くと [rideKm] と同じ。
+/// [trips] と [minutes] は、便数と乗車時間が路線の平均と違うとき。
 double serviceFactor(Service s, double rideKm, double refTrips,
-    {double? refKm}) {
+    {double? refKm, double? trips, double? minutes}) {
+  final run = trips ?? s.tripsPerDay.toDouble();
+  if (run <= 0) return 0;
   final plain = refKm ?? rideKm;
   final a = Assumptions.of(s.mode);
   double wait(double trips) =>
       math.min(s.operatingHours * 60 / trips / 2, a.maxWaitMinutes);
-  final delta = wait(s.tripsPerDay.toDouble()) -
+  final delta = wait(run) -
       wait(refTrips) +
-      (rideKm / s.speedKmh - plain / a.refSpeed) * 60 +
+      (minutes ?? rideKm / s.speedKmh * 60) -
+      plain / a.refSpeed * 60 +
       (s.fareFor(rideKm) - Assumptions.refFare(s.mode, plain)) /
           a.valueOfTimeYenPerMin;
   return 2 / (1 + math.exp(delta / a.logitScaleMinutes));
 }
 
-/// 1 日の人数と費用を推計する。[site] を渡すと、場所の計算を省く。
-Result simulate(DemandModel model, Service s, {String? exclude, Site? site}) {
-  final a = Assumptions.of(s.mode);
+/// 停留所の間の、乗れる便数と乗車時間。急行の停車駅と、待ち合わせの遅れを反映する。
+class _Rides {
+  _Rides(this.s, this.at, this.table)
+      : _express = table.runs.where((r) => r.express).length / 2,
+        _passed = _count(s.stops);
+
+  final Service s;
+  final List<double> at; // 始点からの道のり
+  final Timetable table;
+  final double _express; // 走らせられた急行（片道）
+  final List<int> _passed; // 始点からその停留所までの、急行が通過する数
+
+  static List<int> _count(List<Stop> stops) {
+    var sum = 0;
+    return [
+      for (final (i, p) in stops.indexed)
+        sum += p.local && i != 0 && i != stops.length - 1 ? 1 : 0
+    ];
+  }
+
+  bool _stops(int i) =>
+      i == 0 || i == s.stops.length - 1 || !s.stops[i].local;
+
+  /// [i] < [j] の間の（便数、乗車時間（分））。
+  (double, double) between(int i, int j) {
+    final minutes = (at[j] - at[i]) / s.speedKmh * 60;
+    final locals = table.trips - _express;
+    final slow = minutes * table.slow;
+    if (_express <= 0 || !_stops(i) || !_stops(j)) return (locals, slow);
+    final passed = _passed[j] - _passed[i];
+    final fast = math.max(minutes * 0.5, minutes - passed * passSaves[s.mode]!) *
+        table.slowExpress;
+    return (
+      table.trips,
+      (locals * slow + _express * fast) / table.trips
+    );
+  }
+}
+
+/// 1 日の人数と費用を推計する。[site] を渡すと場所の計算を、[timetable] を渡すと時刻の計算を省く。
+Result simulate(DemandModel model, Service s,
+    {String? exclude, Site? site, Timetable? timetable}) {
   final n = s.stops.length;
   if (n < 2 || s.tripsPerDay <= 0 || s.speedKmh <= 0 || s.seats <= 0) {
     throw ArgumentError('停留所は 2 か所以上、便数・定員・速さは 0 より大きくしてください');
@@ -175,6 +252,8 @@ Result simulate(DemandModel model, Service s, {String? exclude, Site? site}) {
   final length = at.last;
   final refTrips = _refTrips(s.mode, base);
   final plain = _fromStart(_plainKm(s, section));
+  final table = timetable ?? buildTimetable(s, section);
+  final rides = _Rides(s, at, table);
 
   final change = List<double>.filled(n + 1, 0); // 区間の人数の増減
   final fareChange = List<double>.filled(n + 1, 0); // 1 km あたりの運賃収入の増減
@@ -185,8 +264,10 @@ Result simulate(DemandModel model, Service s, {String? exclude, Site? site}) {
       if (i == j || _samePlace(s.stops[i], s.stops[j])) continue;
       final lo = math.min(i, j), hi = math.max(i, j);
       final along = at[hi] - at[lo];
+      final (trips, minutes) = rides.between(lo, hi);
       final d = base.typical[i][j] *
-          serviceFactor(s, along, refTrips, refKm: plain[hi] - plain[lo]);
+          serviceFactor(s, along, refTrips,
+              refKm: plain[hi] - plain[lo], trips: trips, minutes: minutes);
       if (d <= 0) continue;
       demand += d;
       final paid = d * s.fareFor(along);
@@ -212,21 +293,16 @@ Result simulate(DemandModel model, Service s, {String? exclude, Site? site}) {
 
   // 片方向の最混雑区間をピーク 1 時間の定員と比べる
   final maxFlow = flow.fold(0.0, math.max);
-  final perHour = math.max(1.0, s.tripsPerDay / s.operatingHours);
-  final load = maxFlow / 2 * a.peakShare / (perHour * s.seats);
-  final dayLoad = maxFlow / 2 / (s.tripsPerDay * s.seats);
+  final ran = math.max(0.5, table.trips); // 走らせられた便数
+  final dayLoad = maxFlow / 2 / (ran * s.seats);
+  final load = dayLoad * peakRatio(s.mode);
   final fit = math.min(1.0, dayLoad <= 0 ? 1.0 : 1 / dayLoad);
 
-  final cycle = 2 * (length / s.speedKmh * 60 + a.turnaroundMinutes);
-  final units = switch (s.mode) {
-    Mode.rail => math.max(1, (s.seats / Assumptions.seatsPerCar).round()),
-    Mode.bus => 1,
-    Mode.air => s.seats,
-  };
+  final units = s.carsPerUnit;
 
   final sectionCost = [
     for (var i = 0; i < n - 1; i++)
-      2 * section[i] * s.tripsPerDay * units *
+      2 * section[i] * table.trips * units *
           Assumptions.unitCost(s.mode, s.structureOf(i))
   ];
 
@@ -240,8 +316,8 @@ Result simulate(DemandModel model, Service s, {String? exclude, Site? site}) {
     sectionCostYen: sectionCost,
     stopUse: [for (final u in use) u * fit],
     lengthKm: length,
-    vehicles: math.max(
-        1, (cycle * s.tripsPerDay / (s.operatingHours * 60)).ceil()),
+    vehicles: table.vehicles,
+    timetable: table,
     revenueYen: revenue * fit,
     operatingCostYen: sectionCost.fold(0.0, (x, y) => x + y),
     constructionOku: [
@@ -285,14 +361,19 @@ List<List<double>> pairRiders(Site site, Service s, Result r) {
   final refTrips = _refTrips(s.mode, site);
   final plain = _fromStart(_plainKm(s, r.sectionKm));
   final fit = r.demand > 0 ? r.riders / r.demand : 0.0;
+  final rides = _Rides(s, at, r.timetable);
+  double factor(int i, int j) {
+    final (trips, minutes) = rides.between(i, j);
+    return serviceFactor(s, at[j] - at[i], refTrips,
+        refKm: plain[j] - plain[i], trips: trips, minutes: minutes);
+  }
   return [
     for (var i = 0; i < s.stops.length; i++)
       [
         for (var j = 0; j < s.stops.length; j++)
           i < j && !_samePlace(s.stops[i], s.stops[j])
               ? (site.typical[i][j] + site.typical[j][i]) *
-                  serviceFactor(s, at[j] - at[i], refTrips,
-                      refKm: plain[j] - plain[i]) *
+                  factor(i, j) *
                   fit
               : 0.0
       ]

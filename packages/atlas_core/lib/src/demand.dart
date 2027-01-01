@@ -109,10 +109,11 @@ class DemandModel {
   /// ふつうの運行をしたときの、停留所どうしの移動（人 / 日、片方向ずつ）。
   /// [via] は、停留所ごとの、次の停留所までの曲がり角。バスの沿線の人口に使う。
   List<List<double>> typical(Mode mode, List<LatLon> stops,
-          {String? exclude, List<List<LatLon>>? via}) =>
+          {String? exclude, List<List<LatLon>>? via,
+          List<OwnStation> linked = const []}) =>
       switch (mode) {
         Mode.rail =>
-          _pairs(rail.estimate(grid, stops, exclude: exclude)),
+          _pairs(rail.estimate(grid, stops, exclude: exclude, linked: linked)),
         Mode.bus => _pairs(_busUse(stops, via)),
         Mode.air => _airPairs(stops),
       };

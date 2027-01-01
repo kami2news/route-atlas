@@ -35,7 +35,6 @@ class Assumptions {
     required this.refTrips,
     required this.refSpeed,
     required this.maxWaitMinutes,
-    required this.peakShare,
     required this.valueOfTimeYenPerMin,
     required this.logitScaleMinutes,
     required this.turnaroundMinutes,
@@ -45,24 +44,23 @@ class Assumptions {
   final double refTrips; // ふつうの便数（片道・1 日）
   final double refSpeed; // ふつうの平均の速さ（km/h）
   final double maxWaitMinutes; // 本数が少ないときの待ち時間の上限
-  final double peakShare; // 1 日のうちピーク 1 時間の割合
   final double valueOfTimeYenPerMin; // 何円の差を 1 分の差と同じに扱うか
   final double logitScaleMinutes;
   final double turnaroundMinutes;
 
   static const rail = Assumptions(
     detour: 1.13, refTrips: 100, refSpeed: 35, maxWaitMinutes: 30,
-    peakShare: 0.15, valueOfTimeYenPerMin: 28, logitScaleMinutes: 10,
+    valueOfTimeYenPerMin: 28, logitScaleMinutes: 10,
     turnaroundMinutes: 8,
   );
   static const bus = Assumptions(
     detour: 1.25, refTrips: 50, refSpeed: 12, maxWaitMinutes: 30,
-    peakShare: 0.12, valueOfTimeYenPerMin: 23, logitScaleMinutes: 10,
+    valueOfTimeYenPerMin: 23, logitScaleMinutes: 10,
     turnaroundMinutes: 8,
   );
   static const air = Assumptions(
     detour: 1.06, refTrips: 10, refSpeed: 600, maxWaitMinutes: 60,
-    peakShare: 1 / 18, valueOfTimeYenPerMin: 100, logitScaleMinutes: 60,
+    valueOfTimeYenPerMin: 100, logitScaleMinutes: 60,
     turnaroundMinutes: 45,
   );
 
@@ -77,6 +75,17 @@ class Assumptions {
         Mode.rail => 250 + 16 * math.max(0.0, km - 10),
         Mode.bus => 230,
         Mode.air => 8000 + 8 * km,
+      };
+
+  /// 単線の建設費は、複線の 85 %（国土交通省が新幹線で試算した値）。
+  static const singleTrackCost = 0.85;
+
+  /// 車両の値段（円）。鉄道は 1 両、バスは 1 台、航空は 1 席あたり。
+  /// バスは、自動運転バス 1.1 億円が既存の 4〜5 倍という国の調査から。鉄道と航空は仮定。
+  static double vehiclePrice(Mode m) => switch (m) {
+        Mode.rail => 1.5e8,
+        Mode.bus => 2.4e7,
+        Mode.air => 6e7,
       };
 
   /// 鉄道の 1 両の定員の目安。編成の両数を定員から求めるのに使う。
