@@ -188,7 +188,8 @@ void main() {
     expect(t(-25000000), '−2,500 万円');
     expect(t(176.2e8), '176.2 億円');
     expect(t(-1762e8), '−1,762 億円');
-    expect(t(1.25e12), '1.3 兆円');
+    expect(t(1.2298e12), '12,298 億円');
+    expect(t(-2.54e13), '−25.4 兆円');
   });
 
   Future<void> show(WidgetTester tester, Widget child, Size size,

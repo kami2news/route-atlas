@@ -257,7 +257,8 @@ with sync_playwright() as p:
     def bends(n):
         assert count("button", "の先の曲がり角") == n, count("button", "の先の曲がり角")
     do("曲がり角が 2 つある", lambda: bends(2))
-    do("曲がり角を押す", lambda: page.mouse.click(500, 260))
+    do("曲がり角を押す", lambda: center(
+        page.get_by_role("button", name="の先の曲がり角 2")))
     shot("bend-sheet")
     do("停留所にする", lambda: press("button", "ここを停留所にする"))
     do("曲がり角が 1 つになる", lambda: bends(1))
@@ -295,12 +296,12 @@ with sync_playwright() as p:
 
         def table():
             found = page.get_by_role("button", name="すべての組み合わせを表で見る")
-            for _ in range(20):
+            for _ in range(60):
                 box = found.first.bounding_box(timeout=2000) if found.count() else None
-                if box and height * 0.6 < box["y"] < height - 80:
+                if box and height * 0.76 < box["y"] < height - 60:
                     break
                 page.mouse.move(width - 150, height - 150)
-                page.mouse.wheel(0, 300)
+                page.mouse.wheel(0, 120)
                 page.wait_for_timeout(300)
             center(found.first)
         do("200 か所の表を開く " + name, table)

@@ -214,7 +214,10 @@ class _PairTableState extends State<PairTable> {
         );
     return LayoutBuilder(builder: (context, size) {
       final side = size.maxWidth < 560 ? 96.0 : 160.0;
-      return Column(mainAxisSize: MainAxisSize.min, children: [
+      return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(
               Km1Space.lg, Km1Space.sm, Km1Space.sm, Km1Space.xs),

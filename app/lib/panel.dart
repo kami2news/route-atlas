@@ -417,10 +417,10 @@ class _ResultTab extends StatelessWidget {
             '${s.stops[i].name} 〜 ${s.stops[i + 1].name}',
             r.sectionRiders[i],
             '${rail ? '${s.service.structureOf(i).label}・' : ''}'
-                '${r.sectionKm[i].toStringAsFixed(1)} km・'
+                '${r.sectionKm[i].toStringAsFixed(1)}${nbsp}km・'
                 '収入 ${yenText(r.sectionRevenueYen[i])}、'
                 '費用 ${yenText(r.sectionCostYen[i])}'
-                '${r.sectionCostYen[i] <= 0 ? '' : '（費用の ${comma(r.sectionRevenueYen[i] / r.sectionCostYen[i] * 100)} %）'}',
+                '${r.sectionCostYen[i] <= 0 ? '' : '（費用の ${comma(r.sectionRevenueYen[i] / r.sectionCostYen[i] * 100)}$nbsp%）'}',
           ),
       ]),
       const SizedBox(height: Km1Space.sm),

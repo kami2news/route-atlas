@@ -17,11 +17,11 @@ String rough(double v) {
   return comma((v / unit).round() * unit);
 }
 
-/// 円を「兆円」「億円」「万円」にする。1,000 億円からは億の小数を省く。
+/// 円を「兆円」「億円」「万円」にする。1,000 億円からは億の小数を省き、10 兆円からは兆にする。
 (String, String) yen(double v) {
   final sign = v < 0 ? '−' : '';
   return switch (v.abs()) {
-    >= 1e12 => ('$sign${(v.abs() / 1e12).toStringAsFixed(1)}', '兆円'),
+    >= 1e13 => ('$sign${(v.abs() / 1e12).toStringAsFixed(1)}', '兆円'),
     >= 1e11 => (comma(v / 1e8), '億円'),
     >= 1e8 => ('$sign${(v.abs() / 1e8).toStringAsFixed(1)}', '億円'),
     _ => (comma(v / 1e4), '万円'),

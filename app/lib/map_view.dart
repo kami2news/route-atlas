@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:atlas_core/atlas_core.dart';
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:km1/km1.dart';
 import 'package:latlong2/latlong.dart' as ll;
@@ -262,8 +263,15 @@ class _AtlasMapState extends State<AtlasMap> {
                 ),
               ),
             ),
-          for (final (i, p) in points.indexed)
+          // 小さな丸を先に描き、番号が隠れないようにする
+          for (final (i, p) in [
+            for (final e in points.indexed)
+              if (!numbered.contains(e.$1)) e,
+            for (final e in points.indexed)
+              if (numbered.contains(e.$1)) e,
+          ])
             Marker(
+              key: ValueKey(i),
               point: p,
               width: 44,
               height: 44,
@@ -272,6 +280,7 @@ class _AtlasMapState extends State<AtlasMap> {
                 label: '停留所 ${i + 1} ${s.stops[i].name}',
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
+                  dragStartBehavior: DragStartBehavior.down,
                   onTap: () => widget.onStop(i),
                   onPanStart: (_) => setState(() => _drag = (
                         i,
@@ -472,6 +481,7 @@ class _BendLayer extends StatelessWidget {
     final box = h.isNew && !moving ? 36.0 : 44.0;
     final handle = GestureDetector(
       behavior: HitTestBehavior.opaque,
+      dragStartBehavior: DragStartBehavior.down,
       onTap: () => onTap(h, home),
       onPanStart: (_) =>
           onDrag(_BendDrag(h, camera.latLngToScreenOffset(home))),
