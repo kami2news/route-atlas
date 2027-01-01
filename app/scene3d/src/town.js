@@ -76,7 +76,7 @@ function tree(kind, fine) {
   const m = new Shape(), leaf = color([1, 1, 1], 0.97, 0, 0, 1), bark = color([0.2, 0.15, 0.11], 0.95);
   m.bar([0, 0, -0.3], [0, 0, kind === 'cone' ? 1.6 : 2.6], 0.28, bark);
   const ball = (x, y, z, r, tall, k) => {
-    const s = fine ? 11 : 6, rings = fine ? 8 : 4, all = [];
+    const s = fine ? 9 : 6, rings = fine ? 6 : 4, all = [];
     for (let j = 0; j <= rings; j++) {
       const a = Math.PI * j / rings;
       all.push(Array.from({length: s}, (_, i) => {
@@ -130,13 +130,18 @@ export class Town {
       if (d < reach && !t) list.push([d, cx + i, cy + j, key]);
       if (t) {
         t.d = d;
-        for (const m of t.near) m.visible = d < 260;
-        for (const m of t.far) m.visible = d >= 260;
+        for (const m of t.near) m.visible = d < 300;
+        // 木は 9 分の 1 ずつ、近い所だけ細かい形にする
+        for (const c of t.woods) {
+          const q = Math.hypot(c.x - mx, c.y - my) / origin.unit < 170;
+          c.near.visible = q;
+          c.far.visible = !q;
+        }
       }
     }
     list.sort((a, b) => a[0] - b[0]);
     while (this.busy < 2 && list.length) {
-      const [, x, y, key] = list.shift(), t = {groups: [], near: [], far: [], roads: [], x, y, d: 0};
+      const [, x, y, key] = list.shift(), t = {groups: [], near: [], woods: [], roads: [], x, y, d: 0};
       this.tiles.set(key, t);
       this.busy++;
       this._make(t, x, y).catch(e => console.warn('街', e.message)).finally(() => this.busy--);
@@ -305,7 +310,7 @@ export class Town {
       pen.lineWidth = Math.max(2, (r.w + 3) * px);
       pen.beginPath();
       r.g.forEach((p, j) => pen[j ? 'lineTo' : 'moveTo']((p[0] * N - x) * 256, (p[1] * N - y) * 256));
-      if (!r.lift) pen.stroke();
+      pen.stroke();
       if (r.lift) for (let s = 15; s < pts.at(-1).s; s += 30) {
         const q = pts.find(v => v.s >= s);
         if (q?.up > 3 && !this.corridor.blocks(mx + q.x * unit, my + q.y * unit)) deck.bar([q.x, -q.y, q.h - q.up - 2], [q.x, -q.y, q.h - 1.2], Math.min(2.2, r.w * 0.2), P.concrete);
@@ -335,8 +340,7 @@ export class Town {
     if (lamps.length) {
       const c = new Crowd(this.shapes.lamp, lamps.length);
       for (const q of lamps) c.put(q.x, level(q), q.y, q.yaw);
-      c.end();
-      group.add(c.mesh);
+      group.add(c.still());
       t.near.push(c.mesh);
     }
     t.greens = greens.map(q => [q.x, level(q), q.y]);
@@ -391,19 +395,27 @@ export class Town {
         spots.push([(gx - mx) / unit, q, (gy - my) / unit, 0.5 + hash(i, j) * 0.6, q > 120 && hash(j, i) < 0.6 ? 'cone' : hash(i + 4, j) < 0.16 ? 'cone' : 'round', false]);
       }
     }
-    const most = 3600, step = Math.max(1, spots.length / most);
+    const most = 2800, step = Math.max(1, spots.length / most);
     const pick = [];
     for (let i = 0; i < spots.length; i += step) pick.push(spots[Math.floor(i)]);
     for (const kind of ['round', 'cone']) {
-      const list = pick.filter(s => s[4] === kind);
-      if (!list.length) continue;
-      for (const [level, bag] of [[0, t.near], [1, t.far]]) {
-        const c = new Crowd(this.shapes[kind][level], list.length);
-        for (const s of list) c.put(s[0], s[1], s[2], hash(s[0], s[2]) * 6.28, 0, this._leaf(kind, hash(s[2], s[0]), s[5]), s[3]);
-        c.end();
-        c.mesh.visible = level === (t.d < 260 ? 0 : 1);
-        group.add(c.mesh);
-        bag.push(c.mesh);
+      const cells = new Map();
+      for (const s of pick) {
+        if (s[4] !== kind) continue;
+        const i = clamp(Math.floor((s[0] / size + 0.5) * 3), 0, 2), j = clamp(Math.floor((s[2] / size + 0.5) * 3), 0, 2), k = j * 3 + i;
+        if (!cells.has(k)) cells.set(k, []);
+        cells.get(k).push(s);
+      }
+      for (const [k, list] of cells) {
+        const wood = {x: mx + ((k % 3) - 1) / 3 / N, y: my + (Math.floor(k / 3) - 1) / 3 / N};
+        for (const [level, name] of [[0, 'near'], [1, 'far']]) {
+          const c = new Crowd(this.shapes[kind][level], list.length);
+          for (const s of list) c.put(s[0], s[1], s[2], hash(s[0], s[2]) * 6.28, 0, this._leaf(kind, hash(s[2], s[0]), s[5]), s[3]);
+          wood[name] = c.still();
+          wood[name].visible = level === 1;
+          group.add(wood[name]);
+        }
+        t.woods.push(wood);
       }
     }
   }
@@ -427,7 +439,7 @@ export class Town {
     for (let k = 0; k < 12 && this.cars.length < want; k++) {
       const r = roads[Math.floor(Math.random() * roads.length)];
       const lanes = Math.max(1, Math.floor((r.w / 2 - (r.w > 12 ? 3 : 1.5)) / 3.2));
-      const tone = [[0.85, 0.86, 0.87], [0.85, 0.86, 0.87], [0.05, 0.05, 0.06], [0.05, 0.05, 0.06], [0.45, 0.47, 0.5], [0.3, 0.05, 0.05], [0.08, 0.14, 0.35], [0.55, 0.5, 0.42]];
+      const tone = [[0.85, 0.86, 0.87], [0.85, 0.86, 0.87], [0.05, 0.05, 0.06], [0.05, 0.05, 0.06], [0.45, 0.47, 0.5], [0.45, 0.47, 0.5], [0.26, 0.04, 0.05], [0.08, 0.13, 0.28], [0.5, 0.46, 0.4], [0.7, 0.71, 0.72]];
       const type = Math.random();
       this.cars.push({road: r, dir: Math.random() < 0.5 ? 1 : -1, s: Math.random() * r.long, lane: Math.floor(Math.random() * lanes), v: 0,
         top: (r.fast ? 20 : 9.5) * (0.85 + Math.random() * 0.3), type: type < 0.55 ? 0 : type < 0.85 ? 1 : 2, tint: tone[Math.floor(Math.random() * tone.length)]});

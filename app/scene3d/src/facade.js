@@ -80,7 +80,7 @@ facade.onBeforeCompile = s => {
       if (shop > 0.5) { // 店の看板
         float sign = band(f.y, 0.78, 0.96, w.y) * step(0.3, pick);
         vec3 tone = 0.5 + 0.5 * cos(6.283 * (h1(vec3(id.x, 3.0, floor(seed * 99.0))) + vec3(0.0, 0.33, 0.67)));
-        tone = mix(vec3(0.75), tone, 0.75); diffuseColor.rgb = mix(diffuseColor.rgb, tone * 0.6, sign * far); glow += tone * sign * night * 0.9 * far;
+        tone = mix(vec3(0.8), tone, 0.6); diffuseColor.rgb = mix(diffuseColor.rgb, tone * 0.6, sign * far); glow += tone * sign * night * 0.9 * far;
       }
       // 根元は、地面の照り返しがなく暗い
       diffuseColor.rgb *= mix(0.72, 1.0, smoothstep(0.0, 2.2, v));

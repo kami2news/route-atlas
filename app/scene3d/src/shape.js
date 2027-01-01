@@ -218,6 +218,13 @@ export class Crowd {
     if (tint) this.tint.array.set(tint, this.n * 3);
     this.n++;
   }
+  /** 動かない物は、見えないときに描かないよう、範囲を決めておく。 */
+  still() {
+    this.end();
+    this.mesh.computeBoundingSphere();
+    this.mesh.frustumCulled = true;
+    return this.mesh;
+  }
   end() {
     this.mesh.count = this.n;
     this.mesh.instanceMatrix.needsUpdate = true;

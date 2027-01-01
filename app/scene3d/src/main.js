@@ -82,7 +82,7 @@ class Scene {
     this.tracks = new Tracks(this.world, this.lines, this.corridor, this.terrain);
     this.crowds = {};
     this.under = {};
-    for (const [k, max] of Object.entries({head: 120, middle: 900, power: 400, tail: 120, tramHead: 160, tramTail: 160, bus: 260, plane: 120, person: 700})) {
+    for (const [k, max] of Object.entries({far: 1600, head: 120, middle: 900, power: 400, tail: 120, tramHead: 160, tramTail: 160, bus: 260, plane: 120, person: 700})) {
       const a = this.crowds[k] = new Crowd(this.models[k], max);
       a.mesh.renderOrder = 10;
       this.world.add(a.mesh);
@@ -211,8 +211,9 @@ class Scene {
     const middle = this.slow.sort((a, b) => a - b)[45];
     this.slow = [];
     const order = ['low', 'middle', 'high'], i = order.indexOf(this.level);
-    if (middle > 1 / 27 && i > 0) { this.changes += 2; this._level(order[i - 1]); }
-    else if (middle < 1 / 54 && i < 2 && this.changes === 0) { this.changes++; this._level(order[i + 1]); }
+    // 高い画質は 40 コマ、ほかは 27 コマを下回ったら下げる
+    if (middle > (i === 2 ? 1 / 40 : 1 / 27) && i > 0) { this.changes += 2; this._level(order[i - 1]); }
+    else if (middle < 1 / 75 && i < 2 && this.changes === 0) { this.changes++; this._level(order[i + 1]); }
   }
 
   // ---- 1 コマ ----
@@ -286,7 +287,7 @@ class Scene {
   _place(now, front) {
     for (const c of Object.values(this.crowds)) c.begin();
     for (const c of Object.values(this.under)) c.begin();
-    const t = this.minutes, eye = this.eye.camera.position;
+    const t = this.minutes, eye = this.eye.camera.position, look = this.eye.camera.getWorldDirection(new THREE.Vector3());
     for (const line of this.lines) {
       const reach = line.mode === 'air' ? 60000 : 4500, path = line.path, rail = line.mode === 'rail';
       for (const run of line.runs) {
@@ -307,7 +308,10 @@ class Scene {
           const end = c === 0 ? 'head' : c === cars - 1 ? 'tail' : c % 3 === 1 ? 'power' : 'middle';
           const shape = !rail ? line.mode === 'bus' ? 'bus' : 'plane' : line.small ? (c < cars / 2 ? 'tramHead' : 'tramTail') : end;
           const px = (ax + bx) / 2 - Math.sin(yaw) * side, pz = (az + bz) / 2 - Math.cos(yaw) * side, py = (ah + bh) / 2 + (line.mode === 'bus' ? 0.03 : 0);
-          this.crowds[shape].put(px, py, pz, yaw, up, line.color);
+          const off = Math.hypot(px - eye.x, pz - eye.z);
+          // 後ろの車両は描かない。遠い車両は簡単な形にする
+          if (off > 90 && (px - eye.x) * look.x + (py - eye.y) * look.y + (pz - eye.z) * look.z < -30) continue;
+          this.crowds[rail && off > 330 ? 'far' : shape].put(px, py, pz, yaw, up, line.color);
           // 地下の車両は、地面を透かして見せる
           if (rail && this.eye.view !== 'cab' && (mine || Math.hypot(px - eye.x, pz - eye.z) < 700) && path.depth(d) > 4) this.under[shape].put(px, py, pz, yaw, up, line.color);
         }

@@ -232,7 +232,7 @@ export class Tracks {
       const f = at(from + i * 0.62 + 0.3);
       for (const o of offs) c.put(f.x - Math.sin(f.a) * o, f.z, -(f.y + Math.cos(f.a) * o), f.a);
     }
-    c.end();
+    c.still();
     group.add(c.mesh);
     group.userData.fine.push(c.mesh);
   }

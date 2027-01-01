@@ -22,7 +22,7 @@ const SHADER = {
       vec3 v = normalize(d);
       float up = max(v.y, 0.0), to = max(dot(v, sun), 0.0);
       vec3 c = mix(low, top, 1.0 - pow(1.0 - min(up * 1.15, 1.0), 3.0));
-      c += glow * (pow(to, 5.0) * 0.35 * (1.0 - up) + pow(to, 60.0) * 0.5);
+      c += glow * (pow(to, 4.0) * 0.5 * pow(1.0 - up, 3.0) + pow(to, 60.0) * 0.5);
       c += glow * smoothstep(0.99985, 0.99995, to) * 30.0;
       if (night > 0.05 && v.y > 0.0) {
         vec2 q = v.xz / (v.y + 0.4) * 190.0; float s = h(floor(q));
@@ -82,7 +82,7 @@ export class Sky {
     u.sun.value.copy(sun);
     u.night.value = 1 - smooth(-12, -4, deg);
     u.top.value = blend(C(0.006, 0.012, 0.035), C(0.1, 0.27, 0.66), day);
-    u.low.value = blend(blend(C(0.03, 0.04, 0.075), C(0.62, 0.76, 0.92), day), C(0.95, 0.5, 0.28), dusk * 0.62);
+    u.low.value = blend(blend(C(0.03, 0.04, 0.075), C(0.62, 0.76, 0.92), day), C(0.66, 0.5, 0.5), dusk * 0.5);
     u.glow.value = blend(C(1, 0.9, 0.72), C(1.3, 0.55, 0.2), 1 - smooth(4, 25, deg)).multiplyScalar(smooth(-7, 3, deg));
     this.low = u.low.value;
     // 夜は、月の光として弱く青く照らす
@@ -90,14 +90,14 @@ export class Sky {
     const from = moon ? new THREE.Vector3(0.35, 0.75, 0.45).normalize() : sun.clone().setY(Math.max(sun.y, 0.09)).normalize();
     this.from = from;
     this.sun.color = moon ? C(0.5, 0.62, 1) : blend(C(1, 0.5, 0.22), C(1, 0.95, 0.87), smooth(1, 28, deg));
-    this.sun.intensity = moon ? 0.16 * smooth(-3, -9, deg) + 0.02 : 4.3 * smooth(-3, 14, deg) + 0.02;
+    this.sun.intensity = moon ? 0.16 * smooth(-3, -9, deg) + 0.02 : 4.8 * smooth(-3, 14, deg) + 0.02;
     // 日陰が青くなりすぎないように、街の照り返しの色を混ぜる
     this.fill.color.copy(blend(u.low.value, C(0.86, 0.82, 0.74), day * 0.75));
     this.fill.groundColor.setRGB(0.2, 0.2, 0.18).multiplyScalar(0.1 + day);
-    this.fill.intensity = mix(0.35, 0.95, day);
+    this.fill.intensity = mix(0.35, 1.8, day);
     this.scene.fog.color.copy(blend(u.low.value, u.top.value, 0.12));
     this.scene.fog.density = far;
-    this.exposure = mix(1.5, 0.74, day);
+    this.exposure = mix(1.5, 0.86, day);
     // 映り込みは、明るさが変わったときだけ作り直す
     if (Math.abs(minutes - this.made) > 8 || this.month !== month) {
       this.made = minutes;
@@ -109,7 +109,7 @@ export class Sky {
       this.scene.environment = this.env.texture;
       old?.dispose();
     }
-    this.scene.environmentIntensity = mix(0.9, 0.4, day);
+    this.scene.environmentIntensity = mix(0.9, 0.62, day);
   }
 
   /** 影を、[at] の周り [size] m に作る。 */

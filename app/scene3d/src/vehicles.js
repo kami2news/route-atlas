@@ -96,6 +96,19 @@ function car(front, panto) {
   return m.geometry();
 }
 
+/** 遠くの 1 両。窓と帯だけの簡単な形。 */
+function plainCar() {
+  const m = new Shape(), few = [[-1.38, 0.9], [-W, 1.5], [-W, 2.95], [-1.1, 3.5], [0, 3.7], [1.1, 3.5], [W, 2.95], [W, 1.5], [1.38, 0.9]];
+  m.loft([few.map(([y, z]) => [-L, y, z]), few.map(([y, z]) => [L, y, z])], [P.steel, P.steel, P.steel, P.roof, P.roof, P.steel, P.steel, P.steel], false, true);
+  for (const s of [-1, 1]) {
+    panel(m, s, -L, L, 1.3, 1.65, P.band);
+    panel(m, s, -L, L, 1.95, 2.82, P.cabin.lit);
+    m.box(s * 6.8 - 1.5, s * 6.8 + 1.5, -1, 1, 0.1, 0.9, P.under);
+  }
+  for (const x of [-L, L]) m.box(x - 0.02, x + 0.02, -1.2, 1.2, 1, 3.2, P.dark);
+  return m.geometry();
+}
+
 /** 先頭の顔。少し傾いた大きな窓と、細い灯り。 */
 function nose(m, f) {
   const n = new Shape();
@@ -275,7 +288,7 @@ function person() {
 }
 
 export const MODELS = {
-  head: () => car(1, false), middle: () => car(0, false), power: () => car(0, true), tail: () => car(-1, false),
+  far: plainCar, head: () => car(1, false), middle: () => car(0, false), power: () => car(0, true), tail: () => car(-1, false),
   tramHead: () => tram(1), tramTail: () => tram(-1),
   bus, plane, sedan: () => auto('sedan'), van: () => auto('van'), truck: () => auto('truck'), person,
 };
