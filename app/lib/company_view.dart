@@ -336,7 +336,19 @@ List<(String, bool)> goalsOf(AtlasState state, List<Transfer> transfers) {
   final log = co.history;
   final year = log.length >= 12 ? log.sublist(log.length - 12) : null;
   final riders = on.fold(0.0, (a, o) => a + o.result.riders * o.settled);
-  final running = {for (final o in on) o.index};
+  // 乗り継ぎでつながっている路線のまとまり
+  var groups = [for (final o in on) {o.index}];
+  for (final t in transfers) {
+    final hit = [
+      for (final g in groups)
+        if (g.any(t.lines.contains)) g
+    ];
+    groups = [
+      for (final g in groups)
+        if (!hit.contains(g)) g,
+      if (hit.isNotEmpty) hit.reduce((a, b) => a.union(b)),
+    ];
+  }
   return [
     ('最初の路線を開業する', on.isNotEmpty),
     (
@@ -345,11 +357,9 @@ List<(String, bool)> goalsOf(AtlasState state, List<Transfer> transfers) {
     ),
     ('1 日に 10 万人を運ぶ', riders >= 100000),
     (
-      '鉄道・バス・航空を 1 か所でつなぐ',
-      transfers.any((t) => {
-            for (final i in t.lines)
-              if (running.contains(i)) co.lines[i].open?.mode
-          }.length == 3)
+      '鉄道・バス・航空を、乗り継ぎで 1 つにつなぐ',
+      groups.any((g) =>
+          {for (final i in g) co.lines[i].open?.mode}.length == 3)
     ),
     ('借り入れなしで 10 年続ける', co.month >= 120 && co.cash >= 0 && on.isNotEmpty),
   ];

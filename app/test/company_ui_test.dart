@@ -265,7 +265,7 @@ void main() {
     }
     s.advance(60);
     final done = {for (final (text, ok) in goalsOf(s, t())) text: ok};
-    expect(done['鉄道・バス・航空を 1 か所でつなぐ'], isFalse); // バスは天王寺にある
+    expect(done['鉄道・バス・航空を、乗り継ぎで 1 つにつなぐ'], isTrue);
     expect(done['最初の路線を開業する'], isTrue);
     expect(done['1 日に 10 万人を運ぶ'], isTrue);
   });

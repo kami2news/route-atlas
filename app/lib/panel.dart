@@ -12,6 +12,7 @@ import 'charts.dart';
 import 'company_view.dart';
 import 'diagram.dart';
 import 'format.dart';
+import 'map_view.dart';
 import 'sheets.dart';
 
 enum PanelTab {
