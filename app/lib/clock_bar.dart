@@ -87,12 +87,22 @@ class _ClockBarState extends State<ClockBar>
                     ]),
               ),
               Expanded(
-                child: Slider(
-                  value: clock.minutes,
-                  min: Clock.first,
-                  max: Clock.last,
-                  semanticFormatterCallback: clockText,
-                  onChanged: clock.set,
+                // つまみは、吹き出し用の層を画面いっぱいに作る。ほかの部品の読み上げを
+                // 覆わないように、層をこの中だけにする
+                child: SizedBox(
+                  height: 48,
+                  child: Overlay.wrap(
+                    child: ListenableBuilder(
+                      listenable: clock,
+                      builder: (context, _) => Slider(
+                        value: clock.minutes,
+                        min: Clock.first,
+                        max: Clock.last,
+                        semanticFormatterCallback: clockText,
+                        onChanged: clock.set,
+                      ),
+                    ),
+                  ),
                 ),
               ),
               TextButton(

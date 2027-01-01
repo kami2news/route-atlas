@@ -164,7 +164,7 @@ class _AtlasPanelState extends State<AtlasPanel>
                     CompanyPage(state, onPicked: widget.onPicked)
                   else ...[
                   if (r == null && tab != PanelTab.saved) ...[
-                    _Start(state, _pick),
+                    _Start(state, _pick, widget.onPicked),
                     _groupGap,
                   ],
                   switch (tab) {
@@ -189,9 +189,9 @@ class _AtlasPanelState extends State<AtlasPanel>
 
 /// まだ路線がないときの案内。
 class _Start extends StatelessWidget {
-  const _Start(this.state, this.onPick);
+  const _Start(this.state, this.onPick, this.onSample);
   final AtlasState state;
-  final VoidCallback onPick;
+  final VoidCallback onPick, onSample;
 
   @override
   Widget build(BuildContext context) {
@@ -201,8 +201,22 @@ class _Start extends StatelessWidget {
       body: s.mode == Mode.air
           ? '押した場所から、いちばん近い空港が入ります。'
           : '駅の近くを押すと、その駅になります。左上の虫めがねで、駅名から足すこともできます。',
-      action:
-          FilledButton(onPressed: onPick, child: const Text('見本か実在の路線を開く')),
+      action: Wrap(
+          spacing: Km1Space.sm,
+          runSpacing: Km1Space.sm,
+          alignment: WrapAlignment.center,
+          children: [
+            FilledButton(
+                onPressed: onPick, child: const Text('見本か実在の路線を開く')),
+            if (state.company.lines.length == 1 && !state.company.managed)
+              OutlinedButton(
+                  onPressed: () {
+                    state.openCompany(state.data.sampleCompany);
+                    WidgetsBinding.instance
+                        .addPostFrameCallback((_) => onSample());
+                  },
+                  child: const Text('見本の会社を開く')),
+          ]),
     );
   }
 }

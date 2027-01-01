@@ -27,8 +27,10 @@ class DiagramChart extends StatefulWidget {
 }
 
 class _DiagramChartState extends State<DiagramChart> {
-  final _scroll = ScrollController();
-  var _wide = true; // 1 日を幅に収めるか、細かく見るか
+  late final _scroll = ScrollController(
+      initialScrollOffset:
+          math.max(0, widget.clock.minutes - Clock.first - 20) * _perMinute);
+  var _wide = false; // 1 日を幅に収めるか、細かく見るか
 
   static const _perMinute = 5.0; // 細かく見るときの 1 分の幅
   static const _names = 76.0;

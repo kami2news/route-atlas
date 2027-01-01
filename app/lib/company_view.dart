@@ -159,7 +159,8 @@ class _CompanyPageState extends State<CompanyPage> {
         Km1Alert(status: Km1AlertStatus.warning, title: state.companyError!),
         const SizedBox(height: Km1Space.lg),
       ],
-      Km1ListSectionHeader(title: '路線', count: co.lines.length),
+      Km1ListSectionHeader(
+          title: '路線（1 日の乗車と、1 年の収支）', count: co.lines.length),
       for (final (i, l) in co.lines.indexed)
         Km1ListItem(
           leading: Container(
@@ -283,7 +284,7 @@ class _CompanyPageState extends State<CompanyPage> {
     if (o == null) return '$what・工事中、あと ${l.readyMonth - co.month} か月';
     final y =
         (o.result.revenueYen * o.settled - o.result.operatingCostYen) * 365;
-    return '$what・1 年の収支 ${yenText(y)}'
+    return '$what・年 ${yenText(y)}'
         '${co.managed && l.changed ? '・未反映の変更あり' : ''}';
   }
 
