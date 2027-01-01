@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:route_atlas/atlas_data.dart';
 import 'package:route_atlas/atlas_state.dart';
 import 'package:route_atlas/charts.dart';
+import 'package:route_atlas/format.dart';
 import 'package:route_atlas/panel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -181,6 +182,15 @@ void main() {
     expect(s.now.stops.length, greaterThan(1));
   });
 
+  test('金額は桁に合わせた単位になる', () {
+    String t(double v) => yenText(v).replaceAll(nbsp, ' ');
+    expect(t(0), '0 万円');
+    expect(t(-25000000), '−2,500 万円');
+    expect(t(176.2e8), '176.2 億円');
+    expect(t(-1762e8), '−1,762 億円');
+    expect(t(1.25e12), '1.3 兆円');
+  });
+
   Future<void> show(WidgetTester tester, Widget child, Size size,
       {double text = 1, ThemeData? theme}) async {
     tester.view.physicalSize = size;
@@ -228,7 +238,8 @@ void main() {
             stops: [for (final p in s.now.stops) p.name], pairs: pairs),
         const Size(390, 700));
     expect(tester.takeException(), isNull);
-    await tester.drag(find.byType(ListView), const Offset(0, -20000));
+    // 表は画面より広いので、見えている所から送る
+    await tester.dragFrom(const Offset(200, 500), const Offset(0, -20000));
     await tester.pump();
     expect(tester.takeException(), isNull);
     expect(find.textContaining('その 199'), findsOneWidget);

@@ -202,6 +202,7 @@ class _Headline extends StatelessWidget {
               if (note != null) Text(note, style: small),
             ]);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      LayoutBuilder(builder: (context, size) =>
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(
           child: FittedBox(
@@ -212,15 +213,29 @@ class _Headline extends StatelessWidget {
           ),
         ),
         const SizedBox(width: Km1Space.md),
-        fact(
-            '1 年の収支',
-            yenText(r.balanceYenPerYear),
-            money.abs() >= 1e4 ? '差 ${signed(money, yenText(money))}' : null),
-        if (rail) ...[
-          const SizedBox(width: Km1Space.md),
-          fact('建設費', '${comma(r.constructionOku)}$nbsp億円'),
-        ],
-      ]),
+        // 桁の多い金額は、幅の 6 割に収まるまで縮める
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: size.maxWidth * 0.6),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.topRight,
+            child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  fact(
+                      '1 年の収支',
+                      yenText(r.balanceYenPerYear),
+                      money.abs() >= 1e4
+                          ? '差 ${signed(money, yenText(money))}'
+                          : null),
+                  if (rail) ...[
+                    const SizedBox(width: Km1Space.md),
+                    fact('建設費', yenText(r.constructionOku * 1e8)),
+                  ],
+                ]),
+          ),
+        ),
+      ])),
       Text(
         [
           if (change != 0) '変更前より ${signed(change, comma(change))}$nbsp人',
@@ -376,7 +391,7 @@ class _ResultTab extends StatelessWidget {
       _Fact('1 年の収支', '${yenText(r.balanceYenPerYear)}/年',
           note: '建設費を除く'),
       if (rail) ...[
-        _Fact('建設費', '${comma(r.constructionOku)}$nbsp億円',
+        _Fact('建設費', yenText(r.constructionOku * 1e8),
             note: mixed
                 ? '区間ごとの造りの単価で合計'
                 : s.okuPerKm == null
