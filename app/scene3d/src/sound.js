@@ -78,6 +78,14 @@ export class Sound {
     for (const [to, k] of [[18, 45], [30, 27], [48, 15], [72, 9], [1e9, 5]]) if (v < to) return f * k;
   }
 
+  /** エンジンの音の高さ。変速のたびに、上がって落ちる。 */
+  static turn(kind, v) {
+    if (v < 1) return 30;
+    const gear = kind === 'bus' ? [0, 14, 28, 45] : [0, 35, 65], i = gear.findLastIndex(g => v >= g);
+    const top = gear[i + 1] ?? gear[i] * 2.4;
+    return 34 + clamp((v - gear[i]) / (top - gear[i]), 0, 1) * 42 + (i ? 10 : 0);
+  }
+
   /** [s] は {kind, diesel, v（km/h）, far（m）, inside, rain, city, steel, dt, stop, started, arrived}。 */
   update(s) {
     if (!this.on || !this.ctx || this.ctx.state !== 'running') { this.v = s.v; return; }
@@ -98,8 +106,7 @@ export class Sound {
     set(this.hum.g.gain, electric && v > 2 ? near * (0.02 + 0.05 * work) : 0);
     const motor = s.diesel || s.kind === 'bus';
     // 変速。速さの段ごとに、回転が上がって落ちる
-    const gear = s.kind === 'bus' ? [0, 14, 28, 45, 200] : [0, 35, 65, 200], i = gear.findIndex((g, k) => v < gear[k + 1]);
-    const up = (v - gear[i]) / (gear[i + 1] - gear[i]), turn = v < 1 ? 30 : 34 + clamp(up, 0, 1) * 42 + (i ? 10 : 0);
+    const turn = Sound.turn(s.kind, v);
     set(this.engine.o.frequency, turn, 0.12);
     set(this.engine2.o.frequency, turn * 0.5, 0.12);
     set(this.engine.n.frequency, 220 + 500 * Math.max(0, this.push));
