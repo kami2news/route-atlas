@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {hash, settle, toWorld, unitAt, clamp, smooth} from './geo.js';
 import {GSI, coarse, demReady, demTile, ground, image} from './dem.js';
 import {mapTile} from './maptile.js';
+import {SNOW, ground as weather} from './weather.js';
 
 const GRID = 48, TOP = 10, DEEP = 17;
 const dry = (() => {
@@ -20,10 +21,13 @@ function material(map, water, plain) {
     s.uniforms.water = {value: water};
     s.uniforms.ripple = ripple;
     s.uniforms.plain = plain;
+    s.uniforms.rainy = weather.wet;
+    s.uniforms.snow = weather.snow;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 gp;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\ngp = (modelMatrix * vec4(position, 1.0)).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 gp; uniform sampler2D water; uniform float ripple, plain;
+      varying vec3 gp; uniform sampler2D water; uniform float ripple, plain, rainy, snow;
+      ${SNOW}
       float gh(vec2 p) { p = fract(p * vec2(0.1231, 0.4563)); p += dot(p, p + 45.32); return fract(p.x * p.y * 95.4); }
       float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }`)
@@ -37,8 +41,10 @@ function material(map, water, plain) {
         float speck = gn(gp.xz * 1.7) * 0.5 + gn(gp.xz * 6.3) * 0.3 + gn(gp.xz * 0.21) * 0.35;
         diffuseColor.rgb = k * mix(1.0, 0.62 + 0.68 * speck, near);
       }
+      diffuseColor.rgb *= 1.0 - 0.38 * rainy;
+      diffuseColor.rgb = snowy(diffuseColor.rgb, 1.0, gp.xz, snow * (0.74 + 0.26 * smoothstep(0.02, 0.2, dot(diffuseColor.rgb, vec3(0.33)))) * (1.0 - wet));
       diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.018, 0.06, 0.075), diffuseColor.rgb, 0.12), wet);`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.07, wet);')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor - 0.34 * rainy, 0.07, wet);')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       if (wet > 0.01) {
         vec2 q = gp.xz; float e = 0.35;

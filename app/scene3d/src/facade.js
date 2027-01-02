@@ -2,6 +2,7 @@
 
 import * as THREE from 'three';
 import {night} from './shape.js';
+import {SNOW, ground as weather} from './weather.js';
 
 /** カメラと車両の間にある建物を、くり抜いて見せるための線。 */
 export const cut = {from: {value: new THREE.Vector3()}, to: {value: new THREE.Vector3()}, r: {value: 0}};
@@ -9,13 +10,14 @@ export const late = {value: 0.5}; // 夜に明かりの付いている割合
 
 export const facade = new THREE.MeshStandardMaterial({vertexColors: true, side: THREE.DoubleSide});
 facade.onBeforeCompile = s => {
-  Object.assign(s.uniforms, {night, late, cutFrom: cut.from, cutTo: cut.to, cutR: cut.r});
+  Object.assign(s.uniforms, {snow: weather.snow, night, late, cutFrom: cut.from, cutTo: cut.to, cutR: cut.r});
   s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
     attribute vec4 b; varying vec4 vb; varying vec3 lp, ln, wp;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
     vb = b; lp = position; ln = normal; wp = (modelMatrix * vec4(position, 1.0)).xyz;`);
   s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-    varying vec4 vb; varying vec3 lp, ln, wp; uniform float night, late, cutR; uniform vec3 cutFrom, cutTo;
+    varying vec4 vb; varying vec3 lp, ln, wp; uniform float night, late, cutR, snow; uniform vec3 cutFrom, cutTo;
+    ${SNOW}
     float h1(vec3 p) { p = fract(p * vec3(0.1031, 0.1130, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
     float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       return mix(mix(h1(vec3(i, 1.0)), h1(vec3(i + vec2(1, 0), 1.0)), f.x), mix(h1(vec3(i + vec2(0, 1), 1.0)), h1(vec3(i + vec2(1, 1), 1.0)), f.x), f.y); }
@@ -93,6 +95,7 @@ facade.onBeforeCompile = s => {
         diffuseColor.rgb *= 1.0 - 0.38 * (1.0 - smoothstep(0.0, 0.25 + w, fract(q))) * clamp(1.5 - w * 2.5, 0.0, 1.0);
       }
       roughnessFactor = 0.92; metalnessFactor = 0.0;
+      diffuseColor.rgb = snowy(diffuseColor.rgb, n0.y, wp.xz, snow);
     }
     totalEmissiveRadiance += glow;`);
 };

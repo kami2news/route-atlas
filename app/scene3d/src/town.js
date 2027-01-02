@@ -5,6 +5,7 @@ import {clamp, hash, mix, origin, settle, unitAt} from './geo.js';
 import {demReady, ground, groundRaw, SEA} from './dem.js';
 import {mapTile} from './maptile.js';
 import {Crowd, P, Shape, color, night, stuff} from './shape.js';
+import {SNOW, ground as weather} from './weather.js';
 
 const Z = 16, N = 2 ** Z;
 const WIDTH = {'3m未満': 2.8, '3m-5.5m未満': 4.4, '5.5m-13m未満': 8.5, '13m-19.5m未満': 15.5, '19.5m以上': 25};
@@ -13,10 +14,13 @@ const WIDTH = {'3m未満': 2.8, '3m-5.5m未満': 4.4, '5.5m-13m未満': 8.5, '13
 const road = new THREE.MeshStandardMaterial({color: 0xffffff, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6});
 road.onBeforeCompile = s => {
   s.uniforms.night = night;
+  s.uniforms.rainy = weather.wet;
+  s.uniforms.snow = weather.snow;
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 r; varying vec4 vr; varying vec3 wp;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvr = r; wp = (modelMatrix * vec4(position, 1.0)).xyz;');
   s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-    varying vec4 vr; varying vec3 wp; uniform float night;
+    varying vec4 vr; varying vec3 wp; uniform float night, rainy, snow;
+    ${SNOW}
     float rh(vec2 p) { p = fract(p * vec2(0.1231, 0.4563)); p += dot(p, p + 45.32); return fract(p.x * p.y * 95.4); }
     float rn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       return mix(mix(rh(i), rh(i + vec2(1, 0)), f.x), mix(rh(i + vec2(0, 1)), rh(i + vec2(1, 1)), f.x), f.y); }
@@ -45,18 +49,24 @@ road.onBeforeCompile = s => {
       vec3 tile = vec3(0.4, 0.385, 0.365) * (0.85 + 0.25 * rn(wp.xz * 0.6)) * (1.0 - 0.18 * near * step(0.92, max(fract(a * 2.5), fract(s * 2.5))));
       tar = mix(tar, tile, path); tar = mix(tar, vec3(0.52), ln(side, lane + 0.08, 0.09, e) * fade);
     }
-    diffuseColor.rgb = tar;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 0.9;');
+    // ぬれた道は暗く、水たまりは鏡のように光る。雪の日は、車の通る所だけ地面が見える
+    float pool = rainy * smoothstep(0.52, 0.7, rn(wp.xz * 0.55) * 0.7 + rn(wp.xz * 2.3) * 0.3);
+    tar *= 1.0 - 0.45 * rainy;
+    float wheel = w > 7.0 && side < lane ? 1.0 - smoothstep(0.25, 0.6, abs(fract(side / 1.65) - 0.5) * 1.65) : 0.0;
+    diffuseColor.rgb = snowy(tar, 1.0, wp.xz, snow * (1.0 - 0.72 * wheel));`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.9 - 0.42 * rainy, 0.06, pool);');
 };
 road.customProgramCacheKey = () => 'road';
 
 // 今ある鉄道の面。砂利・枕木・レールを描く
 const track = new THREE.MeshStandardMaterial({color: 0xffffff, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8});
 track.onBeforeCompile = s => {
+  s.uniforms.snow = weather.snow;
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 r; varying vec4 vr; varying vec3 wp;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvr = r; wp = (modelMatrix * vec4(position, 1.0)).xyz;');
   s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-    varying vec4 vr; varying vec3 wp;
+    varying vec4 vr; varying vec3 wp; uniform float snow;
+    ${SNOW}
     float rh(vec2 p) { p = fract(p * vec2(0.1231, 0.4563)); p += dot(p, p + 45.32); return fract(p.x * p.y * 95.4); }`)
       .replace('#include <color_fragment>', `
     float o = vr.z > 7.0 ? abs(abs(vr.x) - 1.95) : abs(vr.x), e = max(fwidth(vr.x), 0.005), es = fwidth(vr.y / 0.62);
@@ -65,7 +75,7 @@ track.onBeforeCompile = s => {
     c = mix(c, vec3(0.36, 0.35, 0.33), tie * 0.8);
     float steel = 1.0 - smoothstep(0.045, 0.045 + e * 1.5, abs(o - 0.57));
     c = mix(c, vec3(0.5, 0.46, 0.43), steel);
-    diffuseColor.rgb = c;`)
+    diffuseColor.rgb = snowy(c, 1.0, wp.xz, snow * (1.0 - steel) * (o < 1.15 ? 0.7 : 1.0));`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.97, 0.35, steel);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = steel * 0.8;');
 };
@@ -151,6 +161,13 @@ export class Town {
       if (d > reach + 1500) this._drop(key, t);
     }
     return this.busy + list.length;
+  }
+
+  /** 季節を変える。木の色が変わるので、街を作り直す。 */
+  setMonth(m) {
+    if (m === this.month) return;
+    this.month = m;
+    for (const [key, t] of [...this.tiles]) this._drop(key, t);
   }
 
   _drop(key, t) {

@@ -9,11 +9,11 @@ const blend = (a, b, t) => a.clone().lerp(b, t);
 const SHADER = {
   uniforms: {
     sun: {value: new THREE.Vector3()}, top: {value: C(0, 0, 0)}, low: {value: C(0, 0, 0)},
-    glow: {value: C(0, 0, 0)}, night: {value: 0}, time: {value: 0}, clouds: {value: 1},
+    glow: {value: C(0, 0, 0)}, night: {value: 0}, time: {value: 0}, clouds: {value: 1}, gray: {value: 0},
   },
   vertexShader: `varying vec3 d; void main() { d = position;
     vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }`,
-  fragmentShader: `uniform vec3 sun, top, low, glow; uniform float night, time, clouds; varying vec3 d;
+  fragmentShader: `uniform vec3 sun, top, low, glow; uniform float night, time, clouds, gray; varying vec3 d;
     float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
@@ -34,6 +34,11 @@ const SHADER = {
         float a = smoothstep(0.5, 0.78, f) * smoothstep(0.015, 0.2, v.y) * clouds;
         vec3 lit = mix(low * 1.05, vec3(1.0) * max(max(low.r, low.g), low.b) * 1.25 + glow * 0.5, clamp(0.55 + (f - f2) * 4.0, 0.0, 1.0));
         c = mix(c, lit, a * 0.85);
+      }
+      if (gray > 0.0) { // 一面の雲。厚いところほど暗い
+        vec2 q = v.xz / (max(v.y, 0.0) + 0.18) * 0.8 + time * 0.006;
+        float f = fbm(q * 1.4);
+        c = mix(c, mix(low, top, 0.25) * (0.72 + 0.5 * f * smoothstep(0.0, 0.25, v.y)), gray);
       }
       gl_FragColor = vec4(c, 1.0);
       #include <tonemapping_fragment>
@@ -66,7 +71,7 @@ export class Sky {
   }
 
   /** [minutes] は 0 時からの分、[month] は 1〜12。 */
-  set(minutes, my, month, mx, far) {
+  set(minutes, my, month, mx, far, weather = {gray: 0, rain: 0, snow: 0}) {
     const lat = latOf(my) * Math.PI / 180;
     const tilt = -23.44 * Math.PI / 180 * Math.cos(2 * Math.PI * (month - 1 + 0.5 + 0.35) / 12);
     // 太陽が真南に来る時刻は、東経 135 度で 12 時
@@ -84,6 +89,11 @@ export class Sky {
     u.top.value = blend(C(0.006, 0.012, 0.035), C(0.1, 0.27, 0.66), day);
     u.low.value = blend(blend(C(0.03, 0.04, 0.075), C(0.62, 0.76, 0.92), day), C(0.66, 0.5, 0.5), dusk * 0.5);
     u.glow.value = blend(C(1, 0.9, 0.72), C(1.3, 0.55, 0.2), 1 - smooth(4, 25, deg)).multiplyScalar(smooth(-7, 3, deg));
+    const gray = weather.gray, flat = v => { const m = (v.r + v.g + v.b) / 3 * mix(1, weather.snow ? 0.95 : weather.rain ? 0.55 : 0.75, gray); v.lerp(C(m * 0.95, m, m * 1.05), gray * 0.94); };
+    u.gray.value = gray;
+    flat(u.low.value);
+    flat(u.top.value);
+    u.glow.value.multiplyScalar(1 - gray * 0.96);
     this.low = u.low.value;
     // 夜は、月の光として弱く青く照らす
     const moon = deg < -3;
@@ -91,15 +101,18 @@ export class Sky {
     this.from = from;
     this.sun.color = moon ? C(0.5, 0.62, 1) : blend(C(1, 0.5, 0.22), C(1, 0.95, 0.87), smooth(1, 28, deg));
     this.sun.intensity = moon ? 0.16 * smooth(-3, -9, deg) + 0.02 : 4.8 * smooth(-3, 14, deg) + 0.02;
+    this.sun.intensity *= 1 - 0.9 * gray;
+    this.sun.color.lerp(C(0.9, 0.95, 1), gray * 0.8);
     // 日陰が青くなりすぎないように、街の照り返しの色を混ぜる
     this.fill.color.copy(blend(u.low.value, C(0.86, 0.82, 0.74), day * 0.75));
     this.fill.groundColor.setRGB(0.2, 0.2, 0.18).multiplyScalar(0.1 + day);
     this.fill.intensity = mix(0.35, 1.8, day);
     this.scene.fog.color.copy(blend(u.low.value, u.top.value, 0.12));
-    this.scene.fog.density = far;
+    this.scene.fog.density = far * (1 + gray * 1.2 + weather.rain * 5 + weather.snow * 9);
     this.exposure = mix(1.5, 0.86, day) - 0.1 * smooth(25, 60, deg);
     // 映り込みは、明るさが変わったときだけ作り直す
-    if (Math.abs(minutes - this.made) > 8 || this.month !== month) {
+    if (Math.abs(minutes - this.made) > 8 || this.month !== month || this.weather !== weather) {
+      this.weather = weather;
       this.made = minutes;
       this.month = month;
       this.floor.material.color.copy(blend(C(0.01, 0.012, 0.018), C(0.2, 0.2, 0.18), day));

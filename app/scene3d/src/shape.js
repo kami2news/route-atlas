@@ -3,6 +3,8 @@
 
 import * as THREE from 'three';
 
+import {SNOW, ground} from './weather.js';
+
 export const night = {value: 0};
 
 /** 色と、[粗さ, 金属, 光, 路線の色の割合]。光は正なら昼も、負なら夜だけ。 */
@@ -90,7 +92,7 @@ export class Shape {
     }));
     for (let r = 0; r < rings.length - 1; r++) {
       for (let i = 0; i < last; i++) {
-        const j = (i + 1) % n, k = Array.isArray(paints) ? paints[i % paints.length] : paints;
+        const j = (i + 1) % n, k = typeof paints === 'function' ? paints(r, i) : Array.isArray(paints) ? paints[i % paints.length] : paints;
         const a = rings[r][i], b = rings[r + 1][i], c = rings[r + 1][j], d = rings[r][j];
         if (!soft) { this.face([a, b, c, d], k); continue; }
         this.tri([a, b, c], [nor[r][i], nor[r + 1][i], nor[r + 1][j]], k);
@@ -148,6 +150,7 @@ function make(extra = {}) {
   const m = new THREE.MeshStandardMaterial({vertexColors: true, side: THREE.DoubleSide, ...extra});
   m.onBeforeCompile = s => {
     s.uniforms.night = night;
+    s.uniforms.snow = ground.snow;
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       attribute vec4 q; varying vec4 vq; varying vec3 wp;
       #ifdef USE_INSTANCING
@@ -162,7 +165,8 @@ function make(extra = {}) {
       wp = (modelMatrix * vec4(position, 1.0)).xyz;
       #endif`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec4 vq; varying vec3 wp; uniform float night;
+      varying vec4 vq; varying vec3 wp; uniform float night, snow;
+      ${SNOW}
       float sh(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
       float sn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(mix(sh(i), sh(i + vec3(1,0,0)), f.x), mix(sh(i + vec3(0,1,0)), sh(i + vec3(1,1,0)), f.x), f.y),
@@ -176,7 +180,12 @@ function make(extra = {}) {
           diffuseColor.rgb *= mix(0.9, 0.35 + 0.75 * sn(wp * 3.1) + 0.75 * sn(wp * 8.0), leaf);
         }
       }`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vq.x;')
+        .replace('#include <roughnessmap_fragment>', `float roughnessFactor = vq.x;
+      if (snow > 0.0 && vq.z == 0.0) {
+        float up = inverseTransformDirection(normalize(vNormal), viewMatrix).y;
+        // 葉は上だけ、走る車両の屋根は薄く積もる
+        diffuseColor.rgb = snowy(diffuseColor.rgb, up, wp.xz, snow * (vq.x > 0.96 && vq.x < 0.98 ? 0.8 : vq.x > 0.85 ? 1.0 : vq.y > 0.2 ? 0.35 : 0.0));
+      }`)
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vq.y;')
         .replace('#include <emissivemap_fragment>', `
       totalEmissiveRadiance += diffuseColor.rgb * (max(vq.z, 0.0) * (0.35 + 0.65 * night) + max(-vq.z, 0.0) * night);`);
@@ -227,6 +236,7 @@ export class Crowd {
   }
   end() {
     this.mesh.count = this.n;
+    this.mesh.visible = this.n > 0;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.tint.needsUpdate = true;
   }

@@ -13,7 +13,6 @@ import 'company_view.dart';
 import 'design_sheet.dart';
 import 'diagram.dart';
 import 'format.dart';
-import 'map_view.dart';
 import 'sheets.dart';
 import 'suji_editor.dart';
 import 'voices_view.dart';
