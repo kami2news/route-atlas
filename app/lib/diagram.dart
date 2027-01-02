@@ -113,6 +113,8 @@ class _DiagramChartState extends State<DiagramChart> {
           _PickedDrag: GestureRecognizerFactoryWithHandlers<_PickedDrag>(
               _PickedDrag.new, (g) {
             g
+              // 動き出すまでの遊びの分も、動かした量に入れる
+              ..dragStartBehavior = DragStartBehavior.down
               ..hits = ((p) {
                 final (t, km) = _at(p, size);
                 return (widget.timeAt(widget.picked!, km) - t).abs() *

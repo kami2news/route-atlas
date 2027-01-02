@@ -174,6 +174,7 @@ class _TimetableEditorState extends State<TimetableEditor> {
         t.runs.where((r) => r.wait + r.late >= 1).length;
     final text = [
       done == 0 ? '動かして直せる便がありませんでした。' : '$done 本の時刻を動かしました。',
+      if (done > 0) '間隔がばらつくと、乗る人が減ることがあります。',
       if (left == 0)
         'ぶつかる所はなくなりました。'
       else if (out)
