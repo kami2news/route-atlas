@@ -382,7 +382,7 @@ List<(String, String, String?)> timetableFacts(Scenario s, Result r) {
   if (t.runs.isEmpty) return const [];
   final down = [for (final v in t.runs) if (v.down) v.start];
   final up = [for (final v in t.runs) if (!v.down) v.start];
-  final share = tripsByHour(s.mode);
+  final share = t.sharesOf(s.mode);
   String gap(int hour) {
     final n = t.trips * share[hour - firstHour];
     return n <= 0

@@ -54,6 +54,8 @@ class Service {
     this.sectionKm,
     this.single = false,
     this.express = 0,
+    this.hand,
+    this.design,
   });
 
   final Mode mode;
@@ -73,9 +75,19 @@ class Service {
   final bool single; // 単線（鉄道だけ）
   final int express; // 便数のうち、急行の本数（片道・1 日）
 
+  final List<Suji>? hand; // 手で引いたスジ。null なら便数から自動で組む
+  final Design? design; // 自分で決めた車両
+
+  Service withHand(List<Suji> hand) => Service(
+      mode: mode, stops: stops, tripsPerDay: tripsPerDay, seats: seats,
+      fareYen: fareYen, speedKmh: speedKmh, farePerKmYen: farePerKmYen,
+      structure: structure, okuPerKm: okuPerKm, operatingHours: operatingHours,
+      sectionKm: sectionKm, single: single, express: express, hand: hand,
+      design: design);
+
   /// 1 編成の両数。費用と車両の値段の単位で、航空は席数。
   int get carsPerUnit => switch (mode) {
-        Mode.rail => math.max(1, (seats / Assumptions.seatsPerCar).round()),
+        Mode.rail => math.max(1, (seats / (design?.capacity(mode) ?? Assumptions.seatsPerCar)).round()),
         Mode.bus => 1,
         Mode.air => seats,
       };
@@ -217,12 +229,14 @@ double serviceFactor(Service s, double rideKm, double refTrips,
 class _Rides {
   _Rides(this.s, this.at, this.table)
       : _express = table.runs.where((r) => r.express).length / 2,
+        _even = table.even,
         _passed = _count(s.stops);
 
   final Service s;
   final List<double> at; // 始点からの道のり
   final Timetable table;
   final double _express; // 走らせられた急行（片道）
+  final double _even; // 便の配り方の良さ
   final List<int> _passed; // 始点からその停留所までの、急行が通過する数
 
   static List<int> _count(List<Stop> stops) {
@@ -238,16 +252,19 @@ class _Rides {
 
   /// [i] < [j] の間の（便数、乗車時間（分））。
   (double, double) between(int i, int j) {
-    final minutes = (at[j] - at[i]) / s.speedKmh * 60;
-    final locals = table.trips - _express;
+    final minutes = ((at[j] - at[i]) / s.speedKmh * 60 +
+            (j - i - 1) * (s.design?.extraDwell(s.mode) ?? 0)) *
+        (s.design?.ease ?? 1);
+    final locals = (table.trips - _express) * _even;
     final slow = minutes * table.slow;
     if (_express <= 0 || !_stops(i) || !_stops(j)) return (locals, slow);
     final passed = _passed[j] - _passed[i];
     final fast = math.max(minutes * 0.5, minutes - passed * passSaves[s.mode]!) *
         table.slowExpress;
+    final express = _express * _even;
     return (
-      table.trips,
-      (locals * slow + _express * fast) / table.trips
+      locals + express,
+      (locals * slow + express * fast) / (locals + express)
     );
   }
 }
@@ -312,7 +329,7 @@ Result simulate(DemandModel model, Service s,
   final maxFlow = flow.fold(0.0, math.max);
   final ran = math.max(0.5, table.trips); // 走らせられた便数
   final dayLoad = maxFlow / 2 / (ran * s.seats);
-  final load = dayLoad * peakRatio(s.mode);
+  final load = dayLoad * table.peakOf(s.mode);
   final fit = math.min(1.0, dayLoad <= 0 ? 1.0 : 1 / dayLoad);
 
   final units = s.carsPerUnit;

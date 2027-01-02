@@ -14,3 +14,5 @@ export 'src/timetable.dart';
 export 'src/company.dart';
 export 'src/fortune.dart';
 export 'src/transfer.dart';
+export 'src/design.dart';
+export 'src/voices.dart';

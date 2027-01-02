@@ -53,7 +53,8 @@ Map<String, dynamic> sceneOf(AtlasState state) {
               }()
           ];
           final color = lineColor(o.index).toARGB32() & 0xFFFFFF;
-          final trips = tripsByHour(s.mode), demand = demandByHour(s.mode);
+          final trips = o.result.timetable.sharesOf(s.mode),
+              demand = o.result.timetable.demandOf(s.mode);
           return {
             'name': lineName(s, o.index),
             'color': '#${color.toRadixString(16).padLeft(6, '0')}',

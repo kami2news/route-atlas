@@ -41,6 +41,31 @@ double peakRatio(Mode m) {
   return top;
 }
 
+/// 手で引いたスジ。発車の時刻だけを決め、途中の時刻は [buildTimetable] が出す。
+class Suji {
+  const Suji(this.start, this.down, [this.express = false]);
+  final double start; // 0 時からの分。30 秒単位
+  final bool down, express;
+
+  static const earliest = 300.0, latest = 1500.0;
+  static const most = 2000; // 両方向の合計
+
+  Suji moved(double minutes) => Suji(
+      ((start + minutes) * 2).roundToDouble().clamp(earliest * 2, latest * 2) / 2,
+      down, express);
+  Suji get swapped => Suji(start, down, !express);
+
+  int toJson() => (start * 2).round() * 4 + (down ? 2 : 0) + (express ? 1 : 0);
+  static Suji fromJson(int v) =>
+      Suji(((v ~/ 4) / 2).clamp(earliest, latest).toDouble(), v & 2 != 0, v & 1 != 0);
+
+  @override
+  bool operator ==(Object other) =>
+      other is Suji && other.toJson() == toJson();
+  @override
+  int get hashCode => toJson();
+}
+
 /// 1 本の列車・バス・飛行機。時刻は 0 時からの分で、24 時を過ぎると 1440 より大きい。
 class Run {
   Run(this.down, this.express, this.arrive, this.depart);
@@ -48,6 +73,11 @@ class Run {
   final bool express;
   final List<double> arrive, depart; // 停留所の番号の順
   int unit = 0; // 使う車両の番号
+  double asked = 0; // 頼まれた発車の時刻。[start] との差が、発車の遅れ
+  double wait = 0; // 途中の待ち時間の合計
+  int waitAt = 0; // いちばん長く待つ停留所
+
+  double get late => start - asked;
 
   int get from => down ? 0 : depart.length - 1;
   int get to => down ? depart.length - 1 : 0;
@@ -80,6 +110,9 @@ class Timetable {
     required this.slow,
     required this.slowExpress,
     required this.waitMinutes,
+    this.hours,
+    this.lost = const [],
+    this.even = 1,
   });
 
   final List<Run> runs; // 発車の早い順
@@ -87,6 +120,40 @@ class Timetable {
   final int dropped; // 線路が足りず、走らせられなかった本数（両方向の合計）
   final double slow, slowExpress; // 待ち合わせで延びた所要時間の倍率（1 なら延びない）
   final double waitMinutes; // 1 本あたりの、行き違い・追い越しの待ち時間の平均
+
+  final List<double>? hours; // 手で引いたとき、時間ごとの便の割合
+  final List<Suji> lost; // 走らせられなかったスジ
+  /// 便の配り方の良さ。同じ本数の自動のダイヤと、待ち時間の平均で比べる。1 なら同じ。
+  final double even;
+
+  /// 時間ごとの便の割合。
+  List<double> sharesOf(Mode m) => hours ?? tripsByHour(m);
+
+  /// 時間ごとの乗客の割合。便のない時間の人は、いちばん近い便のある時間に乗る。
+  List<double> demandOf(Mode m) {
+    final demand = demandByHour(m), share = hours;
+    if (share == null) return demand;
+    final out = List.filled(demand.length, 0.0);
+    for (final (h, d) in demand.indexed) {
+      var best = -1;
+      for (final (k, v) in share.indexed) {
+        if (v > 0 && (best < 0 || (k - h).abs() < (best - h).abs())) best = k;
+      }
+      if (best >= 0) out[best] += d;
+    }
+    return out;
+  }
+
+  /// いちばん混む 1 時間の、乗客の割合 ÷ 便の割合。
+  double peakOf(Mode m) {
+    if (hours == null) return peakRatio(m);
+    final demand = demandOf(m);
+    var top = 0.0;
+    for (final (h, v) in hours!.indexed) {
+      if (v > 0) top = math.max(top, demand[h] / v);
+    }
+    return top;
+  }
 
   /// 走らせられた本数（片道の平均）。
   double get trips => runs.length / 2;
@@ -172,6 +239,7 @@ Timetable buildTimetable(Service s, List<double> sectionKm) {
   final n = s.stops.length;
   final share = tripsByHour(s.mode);
   final dwell = _dwell[s.mode]!, saves = passSaves[s.mode]!;
+  final extra = s.design?.extraDwell(s.mode) ?? 0; // 扉の数などで延びる停車時間
   final expressTrips = s.expressPerDay;
 
   // 1 日の割合を逆にたどって、発車の時刻を決める
@@ -188,8 +256,11 @@ Timetable buildTimetable(Service s, List<double> sectionKm) {
 
   double tidy(double t) => (t * 2).roundToDouble() / 2; // 30 秒単位
 
-  final plan = <(double, bool, bool)>[]; // 発車、向き、急行か
-  for (final down in [true, false]) {
+  final plan = <(double, bool, bool)>[ // 発車、向き、急行か
+    for (final v in s.hand ?? const <Suji>[])
+      (v.start, v.down, v.express && s.stops.any((p) => p.local)),
+  ];
+  for (final down in [if (s.hand == null) ...[true, false]]) {
     for (var k = 0; k < s.tripsPerDay; k++) {
       // 急行を 1 日にむらなく混ぜる
       final express = (k + 1) * expressTrips ~/ s.tripsPerDay >
@@ -218,7 +289,7 @@ Timetable buildTimetable(Service s, List<double> sectionKm) {
   final limited = s.mode == Mode.rail; // バスと航空は、線路の奪い合いがない
 
   final runs = <Run>[];
-  var dropped = 0;
+  final lost = <Suji>[];
   var waited = 0.0;
   final spent = {true: 0.0, false: 0.0}, plain = {true: 0.0, false: 0.0};
   for (final (start, down, express) in plan) {
@@ -227,6 +298,7 @@ Timetable buildTimetable(Service s, List<double> sectionKm) {
     final holds = <(int, double, double)>[];
     var t = start, wait = 0.0, nominal = 0.0;
     var late = false;
+    var longest = 0.0, where = 0;
     bool passes(int i) =>
         express && i != 0 && i != n - 1 && s.stops[i].local;
     for (var k = 0; k < blocks.length && !late; k++) {
@@ -242,13 +314,15 @@ Timetable buildTimetable(Service s, List<double> sectionKm) {
         final skip = passes(j);
         final run = math.max(whole * 0.5, whole - dwell - (skip ? saves : 0));
         at += run;
-        final stay = skip ? 0.0 : math.min(dwell, whole * 0.5);
+        final stay =
+            skip ? 0.0 : math.max(0.0, math.min(dwell, whole * 0.5) + extra);
         into.add((j, at, at + stay));
         at += stay;
       }
       final inside = into.last.$2; // 最後の停留所に着くまで
       final go = limited ? blocks[b].earliest(t, inside, down) : t;
       wait += go - t;
+      if (k > 0 && go - t > longest) (longest, where) = (go - t, a);
       nominal += at;
       depart[a] = go;
       for (final (j, arr, dep) in into) {
@@ -261,7 +335,7 @@ Timetable buildTimetable(Service s, List<double> sectionKm) {
       late = k == 0 ? go - start > 30 : wait > 30 + nominal * 0.5;
     }
     if (late) {
-      dropped++;
+      lost.add(Suji(start, down, express));
       continue;
     }
     arrive[down ? 0 : n - 1] = depart[down ? 0 : n - 1];
@@ -271,22 +345,36 @@ Timetable buildTimetable(Service s, List<double> sectionKm) {
         blocks[b].hold(from, to, down);
       }
     }
-    final run = Run(down, express, arrive, depart);
+    final run = Run(down, express, arrive, depart)..asked = start;
     runs.add(run);
     final took = run.end - run.start, lag = run.start - start;
+    run
+      ..wait = math.max(0, wait - lag)
+      ..waitAt = where;
     spent[express] = spent[express]! + took;
     plain[express] = plain[express]! + took - (wait - lag);
     waited += wait - lag;
   }
 
   runs.sort((a, b) => a.start.compareTo(b.start));
+  List<double>? hours;
+  if (s.hand != null && runs.isNotEmpty) {
+    hours = List.filled(share.length, 0.0);
+    for (final r in runs) {
+      final h = (r.start ~/ 60 - firstHour).clamp(0, share.length - 1);
+      hours[h] += 1 / runs.length;
+    }
+  }
   double rate(bool express) => plain[express]! <= 0
       ? 1
       : math.max(1, spent[express]! / plain[express]!);
   return Timetable(
     runs: runs,
     vehicles: _assign(runs, Assumptions.of(s.mode).turnaroundMinutes),
-    dropped: dropped,
+    dropped: lost.length,
+    lost: lost..sort((a, b) => a.start.compareTo(b.start)),
+    hours: hours,
+    even: hours == null ? 1 : _evenness(s.mode, runs, clock),
     slow: rate(false),
     slowExpress: rate(true),
     waitMinutes: runs.isEmpty ? 0 : waited / runs.length,
@@ -312,4 +400,55 @@ int _assign(List<Run> runs, double turnaround) {
   }
   // 1 日を超えて走る路線では、翌日の分も足りるようにする
   return math.max(1, math.max(units, (busy / 1440).ceil()));
+}
+
+/// 乗りたい時刻から、いちばん近い便までの差（分）の平均を、自動で組んだときと比べる。
+double _evenness(Mode mode, List<Run> runs, double Function(double) clock) {
+  final demand = demandByHour(mode);
+  double away(List<double> starts) {
+    if (starts.isEmpty) return 1440;
+    starts.sort();
+    var sum = 0.0, all = 0.0;
+    var k = 0;
+    for (var m = 0; m < demand.length * 12; m++) {
+      final t = firstHour * 60 + m * 5 + 2.5;
+      while (k + 1 < starts.length &&
+          (starts[k + 1] - t).abs() <= (starts[k] - t).abs()) {
+        k++;
+      }
+      final d = demand[m ~/ 12];
+      sum += d * (starts[k] - t).abs();
+      all += d;
+    }
+    return sum / all;
+  }
+
+  final n = math.max(1, (runs.length / 2).round());
+  final usual = away([for (var k = 0; k < n; k++) clock((k + 0.5) / n)]);
+  final mine = (away([for (final r in runs) if (r.down) r.start]) +
+          away([for (final r in runs) if (!r.down) r.start])) /
+      2;
+  // 5 分きざみで見るので、1 分より細かい差は比べない
+  return ((usual + 1) / (mine + 1)).clamp(0.02, 1.2).toDouble();
+}
+
+/// [index] 番のスジを、待たずに走れる時刻までずらす量（分）。見つからなければ null。
+/// 近い時刻から 1 分ずつ、前後 30 分までを試す。
+double? shiftToFit(Service s, List<double> sectionKm, int index) {
+  final hand = s.hand!;
+  for (var m = 1; m <= 30; m++) {
+    for (final d in [m.toDouble(), -m.toDouble()]) {
+      final next = hand[index].moved(d);
+      if (next.start != hand[index].start + d || hand.contains(next)) continue;
+      final t = buildTimetable(
+          s.withHand([...hand]..[index] = next), sectionKm);
+      final run = t.runs
+          .where((r) =>
+              r.asked == next.start && r.down == next.down &&
+              r.express == next.express)
+          .firstOrNull;
+      if (run != null && run.wait < 0.25 && run.late < 0.25) return d;
+    }
+  }
+  return null;
 }

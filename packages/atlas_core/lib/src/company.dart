@@ -366,7 +366,8 @@ class Company {
                 running(l)!.stops.map((s) => s.at.lat).reduce(math.max),
                 r.revenueYen * ridersRate(l) * daysPerMonth,
                 r.operatingCostYen * costRate(l) * daysPerMonth,
-                l.cars * Assumptions.vehiclePrice(running(l)!.mode)),
+                l.cars * Assumptions.vehiclePrice(running(l)!.mode) *
+                    (running(l)!.design?.priceRate(running(l)!.mode) ?? 1)),
     ]);
     if (e == null) return this;
     if (e.kind.choices.isNotEmpty) return copyWith(pending: () => e);
@@ -539,7 +540,13 @@ Quote quoteFor(Company c, CompanyLine line, Result now, Result? before) {
   return Quote(
     construction,
     construction * c.publicShare,
-    math.max(0, cars - line.cars) * Assumptions.vehiclePrice(s.mode),
+    (math.max(0, cars - line.cars) +
+            // 形や座席を変えたら、持っている車両を改造する（新車の 2 割、仮定）
+            (line.open != null && line.open!.design != s.design
+                ? math.min(cars, line.cars) * 0.2
+                : 0)) *
+        Assumptions.vehiclePrice(s.mode) *
+        (s.design?.priceRate(s.mode) ?? 1),
     math.max(cars, line.cars),
     buildMonths(s),
   );

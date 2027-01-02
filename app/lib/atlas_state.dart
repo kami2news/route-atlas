@@ -61,8 +61,8 @@ class Operating {
   double get riders => result.riders * rate;
   double get balancePerYear => (money.$1 + money.$3 - money.$2) * 365;
 
-  late final _trips = tripsByHour(scenario.mode);
-  late final _demand = demandByHour(scenario.mode);
+  late final _trips = result.timetable.sharesOf(scenario.mode);
+  late final _demand = result.timetable.demandOf(scenario.mode);
 
   /// 1 本の乗車率。[minutes] は 0 時からの分、[place] は [Run.placeAt] の値。
   double loadAt(double minutes, double place) {

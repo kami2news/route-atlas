@@ -1,8 +1,11 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'assumptions.dart';
+import 'design.dart';
 import 'geo.dart';
 import 'model.dart';
+import 'timetable.dart';
 
 /// 保存・共有・比較の単位になる 1 つの路線案。
 class Scenario {
@@ -21,6 +24,8 @@ class Scenario {
     this.follow = false,
     this.single = false,
     this.express = 0,
+    this.hand,
+    this.design,
   });
 
   /// 交通機関ごとの初期値。
@@ -70,7 +75,15 @@ class Scenario {
       follow: j['follow'] == true,
       single: j['single'] == true && mode == Mode.rail,
       express: mode == Mode.air ? 0 : number('express', 0, 0, 1000).round(),
-    );
+      hand: j['hand'] is List
+          ? [
+              for (final v in (j['hand'] as List).whereType<num>().take(Suji.most))
+                if (v.isFinite) Suji.fromJson(v.round())
+            ]
+          : null,
+      design:
+          j['design'] is Map ? Design.fromJson(j['design'] as Map, mode) : null,
+    )._counted;
   }
 
   /// [toLink] の逆。読めない文字列なら null。
@@ -141,6 +154,39 @@ class Scenario {
   final bool follow; // 今ある線路に沿わせる
   final bool single; // 単線
   final int express; // 便数のうち、急行の本数
+  final List<Suji>? hand; // 手で引いたスジ。null なら便数から自動で組む
+  final Design? design; // 自分で決めた車両
+
+  /// 手で引いたスジがあれば、便数と急行の本数をそれに合わせる。空なら自動に戻す。
+  Scenario get _counted {
+    final h = hand;
+    if (h == null) return this;
+    if (h.isEmpty) return copyWith(hand: () => null);
+    int half(int n) => math.max(n > 0 ? 1 : 0, (n / 2).round());
+    return Scenario(
+        name: name, mode: mode, structure: structure, stops: stops,
+        trips: half(h.length).clamp(1, 1000), seats: seats, fare: fare,
+        speed: speed, farePerKm: farePerKm, okuPerKm: okuPerKm, line: line,
+        follow: follow, single: single,
+        express: half(h.where((v) => v.express).length),
+        hand: h, design: design);
+  }
+
+  /// スジを手で引き直す。
+  Scenario withHand(List<Suji> next) {
+    final sorted = [...next]..sort((a, b) => a.start != b.start
+        ? a.start.compareTo(b.start)
+        : a.toJson() - b.toJson());
+    return copyWith(hand: () => sorted.take(Suji.most).toList());
+  }
+
+  /// 車両を決める。両数は変えず、1 本の定員を合わせる。
+  Scenario withDesign(Design? next, {int? cars}) {
+    final n = cars ?? (mode == Mode.rail ? service.carsPerUnit : 1);
+    return copyWith(
+        design: () => next,
+        seats: next == null ? null : math.max(1, n) * next.capacity(mode));
+  }
 
   Service get service => serviceOn(null);
 
@@ -148,13 +194,14 @@ class Scenario {
         mode: mode, stops: stops, tripsPerDay: trips, seats: seats,
         fareYen: fare, farePerKmYen: farePerKm, speedKmh: speed,
         structure: structure, okuPerKm: okuPerKm, sectionKm: sectionKm,
-        single: single, express: express,
+        single: single, express: express, hand: hand, design: design,
       );
 
   Scenario copyWith({
     String? name, Structure? structure, List<Stop>? stops, int? trips,
     int? seats, double? fare, double? farePerKm, double? speed,
     double? Function()? okuPerKm, bool? follow, bool? single, int? express,
+    List<Suji>? Function()? hand, Design? Function()? design,
   }) =>
       Scenario(
         name: name ?? this.name,
@@ -171,7 +218,16 @@ class Scenario {
         follow: follow ?? this.follow,
         single: single ?? this.single,
         express: express ?? this.express,
-      );
+        // 便数か急行の本数を決め直したら、自動のダイヤに戻る
+        hand: hand != null
+            ? hand()
+            : trips != null || express != null
+                ? null
+                : this.hand,
+        design: design == null ? this.design : design(),
+      )._same(hand != null);
+
+  Scenario _same(bool changed) => changed ? _counted : this;
 
   Map<String, dynamic> toJson() => {
         'name': name,
@@ -206,6 +262,8 @@ class Scenario {
         if (follow) 'follow': true,
         if (single) 'single': true,
         if (express > 0) 'express': express,
+        if (hand != null) 'hand': [for (final v in hand!) v.toJson()],
+        if (design != null) 'design': design!.toJson(),
       };
 
   /// 共有の URL に入れる文字列。
