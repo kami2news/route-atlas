@@ -471,7 +471,11 @@ with sync_playwright() as p:
         page.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")
         page.wait_for_timeout(2500)
         do(name + " 開く", lambda: press("button", "3D で見る"))
-        page.wait_for_timeout(25000)
+        page.wait_for_timeout(5000)
+        # GPU のない所では描くのが遅いので、軽い画質にしてから確かめる
+        do(name + " 軽い画質", lambda: next(
+            f for f in page.frames if "scene" in f.url).evaluate("scene.setQuality('low')"))
+        page.wait_for_timeout(20000)
         shot(name)
 
         def moves():
