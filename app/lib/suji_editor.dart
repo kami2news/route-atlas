@@ -36,6 +36,16 @@ class _TimetableEditorState extends State<TimetableEditor> {
 
   static Suji _of(Run r) => Suji(r.asked, r.down, r.express);
 
+  /// 実際に出る時刻のスジ。30 秒単位に切り上げる。
+  static Suji _left(Run r) =>
+      Suji((r.start * 2 - 1e-6).ceilToDouble() / 2, r.down, r.express).moved(0);
+
+  /// 見えている時刻から動かす。遅れて出る便を動かしても変わらない、ということがないように。
+  void _shift(double minutes) {
+    final r = _run;
+    if (r != null) _change(_left(r).moved(minutes));
+  }
+
   Run? get _run {
     final v = _picked;
     if (v == null) return null;
@@ -57,8 +67,9 @@ class _TimetableEditorState extends State<TimetableEditor> {
   }
 
   void _start() {
-    final v = _picked;
-    _put([for (final r in table.runs) _of(r)], v);
+    // 線路が空くのを待って遅れた便は、実際に出る時刻をスジにする
+    final v = _run;
+    _put([for (final r in table.runs) _left(r)], v == null ? null : _left(v));
   }
 
   /// 選んだスジを [to] に替える。null なら消す。
@@ -127,6 +138,52 @@ class _TimetableEditorState extends State<TimetableEditor> {
         '${d.abs().round()} 分${d > 0 ? '遅く' : '早く'}して、待たずに走れるようにしました。');
   }
 
+  /// ぶつかる所を、待ちの長い順に直せるだけ直す。長くかかるときは途中で止める。
+  void _fitAll() {
+    final time = Stopwatch()..start();
+    final km = widget.r.sectionKm, service = s.serviceOn(km);
+    var hand = [...s.hand!];
+    var t = table, done = 0;
+    final skip = <Suji>{};
+    var out = false;
+    while (true) {
+      final bad = [
+        for (final v in t.lost) (1e6, v),
+        for (final r in t.runs)
+          if (r.wait + r.late >= 1) (r.wait + r.late, _of(r)),
+      ]
+        ..removeWhere((e) => skip.contains(e.$2))
+        ..sort((a, b) => b.$1.compareTo(a.$1));
+      if (bad.isEmpty) break;
+      if (time.elapsedMilliseconds > 2500) {
+        out = true;
+        break;
+      }
+      final v = bad.first.$2, i = hand.indexOf(v);
+      final d = i < 0 ? null : shiftToFit(service.withHand(hand), km, i);
+      if (d == null) {
+        skip.add(v);
+        continue;
+      }
+      hand = [...hand]..[i] = v.moved(d);
+      skip.add(hand[i]);
+      t = buildTimetable(service.withHand(hand), km);
+      done++;
+    }
+    final left = t.lost.length +
+        t.runs.where((r) => r.wait + r.late >= 1).length;
+    final text = [
+      done == 0 ? '動かして直せる便がありませんでした。' : '$done 本の時刻を動かしました。',
+      if (left == 0)
+        'ぶつかる所はなくなりました。'
+      else if (out)
+        'まだ $left 件あります。もう一度押すと、続きを直します。'
+      else
+        'あと $left 件は、本数を減らすか、待避できる停留所を増やすと直せます。',
+    ].join();
+    done == 0 ? setState(() => _told = text) : _put(hand, null, text);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.km1;
@@ -173,7 +230,7 @@ class _TimetableEditorState extends State<TimetableEditor> {
         ghosts: _copies,
         speed: s.speed,
         onTap: _tap,
-        onMoved: _hand ? (d) => _change(_picked!.moved(d)) : null,
+        onMoved: _hand ? _shift : null,
       ),
       gap,
       if (_hand) ...[
@@ -256,7 +313,7 @@ class _TimetableEditorState extends State<TimetableEditor> {
     ];
     final copies = _copies;
     Widget move(String label, double d) => OutlinedButton(
-        onPressed: () => _change(v.moved(d)), child: Text(label));
+        onPressed: () => _shift(d), child: Text(label));
     return Container(
       padding: const EdgeInsets.all(Km1Space.md),
       decoration: BoxDecoration(
@@ -411,6 +468,15 @@ class _TimetableEditorState extends State<TimetableEditor> {
                   ? '単線なので、向かいの列車とは待避できる停留所でしかすれ違えません。'
                   : '同じ向きの列車は 2 分より詰められず、追い越しは待避できる停留所だけでできます。',
           style: Km1Text.caption1.copyWith(color: c.inkSecondary)),
+      if (bad.length + lost.length > 1)
+        Padding(
+          padding: const EdgeInsets.only(top: Km1Space.sm),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton(
+                onPressed: _fitAll, child: const Text('まとめて直す')),
+          ),
+        ),
       for (final v in lost.take(4))
         _trouble(
             context,

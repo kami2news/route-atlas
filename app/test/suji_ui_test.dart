@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:atlas_core/atlas_core.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -112,7 +113,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     final diff = s.now.hand!.toSet().difference(old);
     expect(diff.length, 1);
-    expect(diff.single.start, greaterThan(picked.asked));
+    expect(diff.single.start, closeTo(picked.start + 10, 1.5));
     await tap(tester, '下りを引く');
     final count = s.now.hand!.length;
     await tester.tapAt(Offset(box.dx + 200, box.dy + area.height / 2));
@@ -132,6 +133,26 @@ void main() {
     final before = wait();
     await tap(tester, '直す');
     expect(wait(), lessThan(before));
+  });
+
+  testWidgets('まとめて直すと、単線の見本でぶつかる所が大きく減り、本数は変わらない', (tester) async {
+    final s = sample();
+    s.select(s.company.lines.indexWhere((l) => l.draft.single));
+    await editor(tester, s, const Size(420, 3200));
+    await tap(tester, '手で直す');
+    int bad() {
+      final t = s.result!.timetable;
+      return t.lost.length + t.runs.where((r) => r.wait + r.late >= 1).length;
+    }
+
+    final n = s.now.hand!.length, first = bad();
+    debugPrint('まとめて直す前 $first 件、乗車 ${s.result!.riders.round()}');
+    for (var i = 0; i < 4 && find.text('まとめて直す').evaluate().isNotEmpty; i++) {
+      await tap(tester, 'まとめて直す');
+    }
+    debugPrint('直したあと ${bad()} 件、乗車 ${s.result!.riders.round()}');
+    expect(s.now.hand!.length, n);
+    expect(bad(), lessThan(math.max(1, first ~/ 2)));
   });
 
   testWidgets('1 時間の本数を決めると、その時間だけが変わる', (tester) async {
