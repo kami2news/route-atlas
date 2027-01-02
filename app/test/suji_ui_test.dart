@@ -78,7 +78,7 @@ void main() {
     expect(s.now.hand!.length, greaterThan(before.length));
     s.undo();
     expect(s.now.hand!.length, before.length - 1);
-    await tap(tester, '便数から自動');
+    await tap(tester, '自動');
     expect(s.now.hand, isNull);
   });
 
@@ -140,8 +140,8 @@ void main() {
     await tap(tester, '手で直す');
     final other = s.now.hand!.where((v) => v.start ~/ 60 != 5).length;
     await tap(tester, '1 時間の本数を決める');
+    await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    await tester.drag(find.byType(Slider).last, Offset.zero);
     final first = find.descendant(
         of: find.ancestor(
             of: find.text('5\u00A0時台'), matching: find.byType(Row)).first,
@@ -188,6 +188,7 @@ void main() {
                 listenable: s, builder: (_, _) => DesignCard(s));
           }), Size(width, 900), text: text);
           showDesign(at, s);
+          await tester.pump();
           await tester.pump(const Duration(seconds: 1));
           expect(tester.takeException(), isNull);
           for (final (name, d) in Design.presets(m)) {

@@ -17,6 +17,8 @@ class Voice {
   bool get happy => hint == null;
 }
 
+String _yen(double v) => v.round().toString().replaceAllMapped(
+    RegExp(r'(?<=\d)(?=(\d{3})+$)'), (_) => ',');
 String _clock(double t) => '${t ~/ 60}:${(t.floor() % 60).toString().padLeft(2, '0')}';
 
 /// [rate] は、推計のうち実際に乗っている割合。[stationNear] は、近くの今ある駅の名前。
@@ -47,10 +49,10 @@ List<Voice> voicesOf(Scenario s, Result r,
   if (load > 1.3) {
     out.add(Voice(
         regular,
-        '$a から $b まで、身動きが取れない。${firstHour + top} 時台は乗車率 ${(load * 100).round()} %だって。',
+        '$aから$bまで、身動きが取れない。${firstHour + top} 時台は乗車率 ${(load * 100).round()} %だって。',
         r.sectionRiders[most] * rate * demand[top],
         hint: 'その時間の本数を増やすか、1 本の定員を増やす'));
-  } else if (load < 0.9 && load > 0) {
+  } else if (load < 0.45 && load > 0) {
     out.add(Voice(regular, 'いちばん混む時間でも座れることが多くて助かる。', riders * demand[top]));
   }
   if (r.demand > r.riders * 1.02) {
@@ -105,22 +107,24 @@ List<Voice> voicesOf(Scenario s, Result r,
     if (at.isNotEmpty) {
       final i = at.keys.reduce((x, y) => at[x]! > at[y]! ? x : y);
       out.add(Voice('毎日乗る人',
-          '${s.stops[i].name} でいつも止まったまま。1 本あたり平均 ${t.waitMinutes.toStringAsFixed(1)} 分も待っている。',
+          '${s.stops[i].name}でいつも止まったまま。1 本あたり平均 ${t.waitMinutes.toStringAsFixed(1)} 分も待っている。',
           riders * 0.5,
           hint: s.single ? '待避できる停留所を増やすか、スジをずらす' : '急行とのすき間を空ける'));
     }
   }
 
   // 運賃
-  final half = r.lengthKm / 2;
+  // 途中の停留所がなければ、全員が端から端まで乗る
+  final half = n == 2 ? r.lengthKm : r.lengthKm / 2;
+  final reach = n == 2 ? '端から端まで' : '半分の道のりで';
   final pay = s.service.fareFor(half), usual = Assumptions.refFare(s.mode, half);
   if (pay > usual * 1.35) {
     out.add(Voice('家族づれ',
-        '半分の道のりで ${pay.round()} 円。同じくらいの長さなら、ふつうは ${usual.round()} 円ほどなのに。',
+        '$reach ${_yen(pay)} 円。同じくらいの長さなら、ふつうは ${_yen(usual)} 円ほどなのに。',
         riders * 0.35,
         hint: '運賃を下げる'));
   } else if (pay < usual * 0.75) {
-    out.add(Voice('家族づれ', 'この長さで ${pay.round()} 円は安い。出かける回数が増えた。', riders * 0.25));
+    out.add(Voice('家族づれ', 'この長さで ${_yen(pay)} 円は安い。出かける回数が増えた。', riders * 0.25));
   }
 
   // 座席

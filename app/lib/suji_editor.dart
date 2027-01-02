@@ -145,7 +145,7 @@ class _TimetableEditorState extends State<TimetableEditor> {
               label: 'ダイヤの決め方',
               value: _hand,
               options: const [
-                Km1SegmentOption(false, '便数から自動'),
+                Km1SegmentOption(false, '自動'),
                 Km1SegmentOption(true, '手で直す'),
               ],
               onChanged: (v) {
@@ -159,7 +159,7 @@ class _TimetableEditorState extends State<TimetableEditor> {
       gap,
       Text(
           _hand
-              ? 'スジは全部で ${s.hand!.length} 本です。「便数から自動」を押すと、手で直した分は消えます（元に戻すで取り消せます）。'
+              ? 'スジは全部で ${s.hand!.length} 本です。「自動」を押すと、手で直した分は消えます（元に戻すで取り消せます）。'
               : '便数から自動で組んだ時刻です。混む時間ほど多く走ります。',
           style: small),
       const SizedBox(height: Km1Space.md),
@@ -177,21 +177,19 @@ class _TimetableEditorState extends State<TimetableEditor> {
       ),
       gap,
       if (_hand) ...[
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Theme(
-            data: theme,
-            child: Km1Segmented<_Tool>(
-              label: 'ダイヤ図を押したとき',
-              value: _tool,
-              options: const [
-                Km1SegmentOption(_Tool.pick, '選ぶ'),
-                Km1SegmentOption(_Tool.down, '下りを引く'),
-                Km1SegmentOption(_Tool.up, '上りを引く'),
-              ],
-              onChanged: (v) => setState(() => _tool = v),
-            ),
-          ),
+        Km1Field(
+          label: 'ダイヤ図を押したとき',
+          child: Wrap(spacing: Km1Space.sm, runSpacing: Km1Space.xs, children: [
+            for (final (v, text) in const [
+              (_Tool.pick, '選ぶ'),
+              (_Tool.down, '下りを引く'),
+              (_Tool.up, '上りを引く'),
+            ])
+              Km1FilterChip(
+                  label: text,
+                  selected: v == _tool,
+                  onSelected: (_) => setState(() => _tool = v)),
+          ]),
         ),
         gap,
         Text(

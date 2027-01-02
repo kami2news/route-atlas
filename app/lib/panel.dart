@@ -99,7 +99,11 @@ class _AtlasPanelState extends State<AtlasPanel>
               Km1Space.lg, Km1Space.sm, Km1Space.lg, 0),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
+            Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                runSpacing: Km1Space.xs,
+                children: [
               Theme(
                 data:
                     Theme.of(context).copyWith(hoverColor: Colors.transparent),
@@ -113,17 +117,17 @@ class _AtlasPanelState extends State<AtlasPanel>
                   onChanged: state.showCompany,
                 ),
               ),
-              const Spacer(),
-              if (r != null && !company)
+              if (!company) Row(mainAxisSize: MainAxisSize.min, children: [
+              if (r != null)
                 IconButton(
                   tooltip: 'この路線のリンクをコピー',
                   onPressed: _share,
                   icon: const Km1BIcon(Km1BIconName.share, inherit: true),
                 ),
               const SizedBox(width: Km1Space.xs),
-              if (!company)
-                OutlinedButton(
-                    onPressed: _pick, child: const Text('路線を選ぶ')),
+              OutlinedButton(
+                  onPressed: _pick, child: const Text('路線を選ぶ')),
+              ]),
             ]),
             const SizedBox(height: Km1Space.xs),
             Semantics(
@@ -333,16 +337,23 @@ class PanelFact extends StatelessWidget {
       decoration: BoxDecoration(
           border: Border(bottom: BorderSide(color: c.strokeSubtle))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-              child:
-                  Text(label, style: Km1Text.body1.copyWith(color: c.ink))),
-          const SizedBox(width: Km1Space.md),
-          Text(value,
+        () {
+          final name = Text(label, style: Km1Text.body1.copyWith(color: c.ink));
+          final number = Text(value,
               style: Km1Text.body1Strong.copyWith(
                   color: c.ink,
-                  fontFeatures: const [FontFeature.tabularFigures()])),
-        ]),
+                  fontFeatures: const [FontFeature.tabularFigures()]));
+          // 大きな文字では横に並ばないので、縦に並べる
+          return MediaQuery.textScalerOf(context).scale(10) > 14
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [name, number])
+              : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(child: name),
+                  const SizedBox(width: Km1Space.md),
+                  number,
+                ]);
+        }(),
         if (note != null)
           Text(note!,
               style: Km1Text.caption1.copyWith(color: c.inkSecondary)),
