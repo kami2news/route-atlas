@@ -436,18 +436,25 @@ double _evenness(Mode mode, List<Run> runs, double Function(double) clock) {
 /// 近い時刻から 1 分ずつ、前後 30 分までを試す。
 double? shiftToFit(Service s, List<double> sectionKm, int index) {
   final hand = s.hand!;
+  bool same(Run r, Suji v) =>
+      r.asked == v.start && r.down == v.down && r.express == v.express;
+  // ほかの便の待ちと、走れない本数を増やさないこと
+  double others(Timetable t, Suji v) => t.runs.fold(
+      t.dropped * 100.0, (a, r) => same(r, v) ? a : a + r.wait + r.late);
+  final before = others(buildTimetable(s, sectionKm), hand[index]);
   for (var m = 1; m <= 30; m++) {
     for (final d in [m.toDouble(), -m.toDouble()]) {
       final next = hand[index].moved(d);
       if (next.start != hand[index].start + d || hand.contains(next)) continue;
       final t = buildTimetable(
           s.withHand([...hand]..[index] = next), sectionKm);
-      final run = t.runs
-          .where((r) =>
-              r.asked == next.start && r.down == next.down &&
-              r.express == next.express)
-          .firstOrNull;
-      if (run != null && run.wait < 0.25 && run.late < 0.25) return d;
+      final run = t.runs.where((r) => same(r, next)).firstOrNull;
+      if (run != null &&
+          run.wait < 0.25 &&
+          run.late < 0.25 &&
+          others(t, next) < before + 0.25) {
+        return d;
+      }
     }
   }
   return null;
