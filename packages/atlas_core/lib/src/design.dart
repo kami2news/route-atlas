@@ -19,7 +19,7 @@ enum Seat {
   long('ロングシート', 0, 1, 1),
   semi('セミクロス', -10, 1.02, 0.985),
   cross('クロスシート', -30, 1.05, 0.97),
-  recline('リクライニング', -85, 1.1, 0.94);
+  recline('リクライニング', -70, 1.1, 0.94);
 
   const Seat(this.label, this.room, this.price, this.ease);
   final String label;
