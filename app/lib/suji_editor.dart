@@ -514,7 +514,9 @@ class _HourSheetState extends State<_HourSheet> {
           style: Km1Text.body1.copyWith(color: c.inkSecondary)),
       const SizedBox(height: Km1Space.md),
       for (var h = 0; h < _hours; h++)
-        Row(children: [
+        SizedBox(
+          height: math.max(32, context.km1Target),
+          child: Row(children: [
           SizedBox(
               width: 56,
               child: Text('${h + firstHour}$nbsp時台',
@@ -537,7 +539,7 @@ class _HourSheetState extends State<_HourSheet> {
                           ? Km1Text.body1Strong
                           : Km1Text.body1)
                       .copyWith(color: c.ink))),
-        ]),
+        ])),
       const SizedBox(height: Km1Space.md),
       Builder(builder: (context) {
         final next = _make();

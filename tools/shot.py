@@ -455,7 +455,7 @@ with sync_playwright() as p:
         do(name + " 条件", lambda: center(page.get_by_role("tab", name="条件")))
         do(name + " 車両をつくる", lambda: reach("button", "車両をつくる"))
         shot(name + "-design")
-        do(name + " 特急形", lambda: center(page.get_by_role("button", name="特急形")))
+        do(name + " 特急形", lambda: center(page.locator("[aria-label='特急形']").first))
         shot(name + "-express")
         page.keyboard.press("Escape")
         page.wait_for_timeout(1500)
