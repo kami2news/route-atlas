@@ -146,7 +146,8 @@ class _DesignSheet extends StatelessWidget {
       Text('定員・値段・停車時間・感じ方は目安の仮定です。形と色と動力は、見た目と音だけを変えます。',
           style: Km1Text.caption1.copyWith(color: c.inkSecondary)),
       const SizedBox(height: Km1Space.lg),
-      choice<Design?>(
+      // 航空は、よくある機体と大きさが同じなので、大きさだけを選ぶ
+      if (m != Mode.air) choice<Design?>(
           'よくある車両',
           Design.presets(m)
               .map((p) => p.$2)
@@ -154,7 +155,7 @@ class _DesignSheet extends StatelessWidget {
               .firstOrNull,
           [for (final (name, p) in Design.presets(m)) (p, name)],
           (p) => put(p!.copyWith(color: () => d.color))),
-      choice<int>('車体', d.size,
+      choice<int>(m == Mode.air ? '機体' : '車体', d.size,
           [for (final (i, v) in sizesOf(m).indexed) (i, v.$1)],
           (v) => put(d.copyWith(size: v))),
       if (m == Mode.rail) ...[

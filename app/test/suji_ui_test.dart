@@ -198,7 +198,9 @@ void main() {
             await tester.tap(chip, warnIfMissed: false);
             await tester.pump(const Duration(milliseconds: 300));
             expect(tester.takeException(), isNull, reason: name);
-            expect(s.now.design!.copyWith(color: () => null), d);
+            m == Mode.air
+                ? expect(s.now.design!.size, d.size)
+                : expect(s.now.design!.copyWith(color: () => null), d);
           }
         });
       }

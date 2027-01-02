@@ -498,7 +498,8 @@ class _HourSheetState extends State<_HourSheet> {
         for (var k = 0; k < e.value; k++) {
           final express = ((k + 1) * part).round() > (k * part).round();
           out.add(Suji((e.key + firstHour) * 60, down, express)
-              .moved(((k + (down ? 0.25 : 0.75)) * 60 / e.value).roundToDouble()));
+              // 切り上げると、次の時間にはみ出すことがある
+              .moved(((k + (down ? 0.25 : 0.75)) * 60 / e.value).floorToDouble()));
         }
       }
     }

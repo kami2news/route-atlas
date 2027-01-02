@@ -171,6 +171,9 @@ List<Voice> voicesOf(Scenario s, Result r,
       out.add(Voice('乗り換える人', '両端でほかの路線に乗り換えられるのが便利。', riders * 0.25));
     }
   }
+  if (out.isEmpty) {
+    out.add(Voice(regular, 'いつもの時間に来て、いつもの時間に着く。それがいちばん助かる。', riders * 0.2));
+  }
   out.sort((x, y) => x.happy != y.happy
       ? (x.happy ? 1 : -1)
       : y.people.compareTo(x.people));
