@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:atlas_core/atlas_core.dart';
+import 'package:flutter/gestures.dart';
 import 'package:km1/km1.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,12 +16,42 @@ class DiagramChart extends StatefulWidget {
       required this.sectionKm,
       required this.table,
       required this.clock,
-      required this.color});
+      required this.color,
+      this.picked,
+      this.ghosts = const [],
+      this.speed = 0,
+      this.onTap,
+      this.onMoved});
   final List<Stop> stops;
   final List<double> sectionKm;
   final Timetable table;
   final Clock clock;
   final Color color;
+  final Run? picked; // 選んでいる便
+  final List<Suji> ghosts; // これから写す便。点線で見せる
+  final double speed; // 写す便の傾き
+  /// 押した所の時刻と、始点からの道のりと、いちばん近い便。
+  final void Function(double minutes, double km, Run? near)? onTap;
+  final ValueChanged<double>? onMoved; // 選んだ便を、横に動かした分（分）
+
+  double get lengthKm => sectionKm.fold(0.0, (a, b) => a + b);
+
+  /// 便 [r] が、始点から [km] の所を通る時刻。
+  double timeAt(Run r, double km) {
+    var from = 0.0;
+    for (var i = 0; i < sectionKm.length; i++) {
+      if (km <= from + sectionKm[i] || i == sectionKm.length - 1) {
+        final part = sectionKm[i] <= 0
+            ? 0.0
+            : ((km - from) / sectionKm[i]).clamp(0.0, 1.0);
+        final a = r.down ? r.depart[i] : r.arrive[i];
+        final b = r.down ? r.arrive[i + 1] : r.depart[i + 1];
+        return a + (b - a) * part;
+      }
+      from += sectionKm[i];
+    }
+    return r.start;
+  }
 
   @override
   State<DiagramChart> createState() => _DiagramChartState();
@@ -31,6 +62,7 @@ class _DiagramChartState extends State<DiagramChart> {
       initialScrollOffset:
           math.max(0, widget.clock.minutes - Clock.first - 20) * _perMinute);
   var _wide = false; // 1 日を幅に収めるか、細かく見るか
+  final _drag = ValueNotifier<double>(0); // 動かしている途中の分
 
   static const _perMinute = 5.0; // 細かく見るときの 1 分の幅
   static const _names = 76.0;
@@ -38,7 +70,67 @@ class _DiagramChartState extends State<DiagramChart> {
   @override
   void dispose() {
     _scroll.dispose();
+    _drag.dispose();
     super.dispose();
+  }
+
+  /// 図の中の場所を、時刻と道のりに直す。
+  (double, double) _at(Offset p, Size size) {
+    final room = size.height - _DiagramPainter._top - _DiagramPainter._bottom;
+    return (
+      Clock.first + p.dx / size.width * (Clock.last - Clock.first),
+      ((p.dy - _DiagramPainter._top) / room).clamp(0.0, 1.0) * widget.lengthKm,
+    );
+  }
+
+  Run? _near(Offset p, Size size, {double reach = 16}) {
+    final (t, km) = _at(p, size);
+    final perMinute = size.width / (Clock.last - Clock.first);
+    Run? best;
+    var off = reach / perMinute;
+    for (final r in widget.table.runs) {
+      final d = (widget.timeAt(r, km) - t).abs();
+      // 同じくらい近ければ、選んである便を優先する
+      if (d < off || (r == widget.picked && d <= off)) (best, off) = (r, d);
+    }
+    return best;
+  }
+
+  Widget _touch(Size size, Widget child) {
+    if (widget.onTap == null) return child;
+    final perMinute = size.width / (Clock.last - Clock.first);
+    return RawGestureDetector(
+      behavior: HitTestBehavior.opaque,
+      gestures: {
+        TapGestureRecognizer:
+            GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+                TapGestureRecognizer.new,
+                (g) => g.onTapUp = (d) {
+                      final (t, km) = _at(d.localPosition, size);
+                      widget.onTap!(t, km, _near(d.localPosition, size));
+                    }),
+        if (widget.onMoved != null && widget.picked != null)
+          _PickedDrag: GestureRecognizerFactoryWithHandlers<_PickedDrag>(
+              _PickedDrag.new, (g) {
+            g
+              ..hits = ((p) {
+                final (t, km) = _at(p, size);
+                return (widget.timeAt(widget.picked!, km) - t).abs() *
+                        perMinute <
+                    20;
+              })
+              ..onStart = ((_) => _drag.value = 0)
+              ..onUpdate = ((d) => _drag.value += d.delta.dx / perMinute)
+              ..onEnd = ((_) {
+                final v = (_drag.value * 2).round() / 2;
+                _drag.value = 0;
+                if (v != 0) widget.onMoved!(v);
+              })
+              ..onCancel = (() => _drag.value = 0);
+          }),
+      },
+      child: child,
+    );
   }
 
   void _zoom(bool wide) {
@@ -85,11 +177,13 @@ class _DiagramChartState extends State<DiagramChart> {
               final width = _wide
                   ? room
                   : (Clock.last - Clock.first) * _perMinute;
-              final chart = CustomPaint(
-                size: Size(width, height),
-                painter: _DiagramPainter(widget, c,
-                    names: false, step: _wide ? 180 : 10),
-              );
+              final chart = _touch(
+                  Size(width, height),
+                  CustomPaint(
+                    size: Size(width, height),
+                    painter: _DiagramPainter(widget, c,
+                        names: false, step: _wide ? 180 : 10, drag: _drag),
+                  ));
               return Row(children: [
                 CustomPaint(
                   size: Size(_names, height),
@@ -119,9 +213,21 @@ class _DiagramChartState extends State<DiagramChart> {
   }
 }
 
+/// 選んだ便の上から始めたときだけ、横に動かせるようにする。ほかの所では図を送れる。
+class _PickedDrag extends HorizontalDragGestureRecognizer {
+  bool Function(Offset)? hits;
+
+  @override
+  bool isPointerAllowed(PointerEvent event) =>
+      (hits?.call(event.localPosition) ?? false) &&
+      super.isPointerAllowed(event);
+}
+
 class _DiagramPainter extends CustomPainter {
-  _DiagramPainter(this.w, this.c, {required this.names, required this.step})
-      : super(repaint: names ? null : w.clock);
+  _DiagramPainter(this.w, this.c,
+      {required this.names, required this.step, this.drag})
+      : super(repaint: names ? null : Listenable.merge([w.clock, drag]));
+  final ValueNotifier<double>? drag;
   final DiagramChart w;
   final Km1Colors c;
   final bool names; // 左の停留所の名前の列か
@@ -204,6 +310,42 @@ class _DiagramPainter extends CustomPainter {
         }
         canvas.drawPath(path, pen);
       }
+    }
+    final ends = [_top, size.height - _bottom];
+    final dash = Paint()
+      ..color = ink
+      ..strokeWidth = 1.5;
+    for (final g in w.ghosts) {
+      final took = w.speed <= 0 ? 0.0 : w.lengthKm / w.speed * 60;
+      final a = Offset(x(g.start), g.down ? ends[0] : ends[1]),
+          b = Offset(x(g.start + took), g.down ? ends[1] : ends[0]);
+      final n = math.max(1, ((b - a).distance / 8).floor());
+      for (var k = 0; k < n; k++) {
+        canvas.drawLine(Offset.lerp(a, b, k / n)!,
+            Offset.lerp(a, b, (k + 0.6) / n)!, dash);
+      }
+    }
+    if (w.picked case final r?) {
+      final d = drag?.value ?? 0;
+      final path = Path();
+      final n = y.length;
+      for (var k = 0; k < n; k++) {
+        final i = r.down ? k : n - 1 - k;
+        final p = Offset(x(r.arrive[i] + d), y[i]);
+        k == 0 ? path.moveTo(p.dx, p.dy) : path.lineTo(p.dx, p.dy);
+        path.lineTo(x(r.depart[i] + d), y[i]);
+      }
+      for (final (color, width) in [(c.surface, 7.0), (c.ink, 3.0)]) {
+        canvas.drawPath(
+            path,
+            Paint()
+              ..color = color
+              ..strokeWidth = width
+              ..style = PaintingStyle.stroke);
+      }
+      final from = Offset(x(r.start + d), y[r.from]);
+      canvas.drawCircle(from, 5, Paint()..color = c.ink);
+      if (d != 0) text(clockText(r.start + d), from + const Offset(8, 0));
     }
     final now = x(w.clock.minutes);
     canvas.drawLine(

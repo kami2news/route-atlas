@@ -3,19 +3,39 @@ import 'package:km1/km1.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'atlas_state.dart';
+import 'design_sheet.dart';
 import 'map_view.dart';
 import 'scene_frame.dart' if (dart.library.js_interop) 'scene_frame_web.dart';
 
 /// 3D の画面（web/scene/scene.js）に渡す場面。走っている路線だけが入る。
-Map<String, dynamic> sceneOf(AtlasState state) {
+/// [follow] は、初めに追う便。編集中の路線がまだ走っていなければ null を返す。
+Map<String, dynamic>? sceneOf(AtlasState state, {Run? follow}) {
   double round(double v) => (v * 100).roundToDouble() / 100;
   final on = state.operating;
   // 路線の画面からはその路線、会社の画面からは地上の路線を先に見せる
   final chosen = on.indexWhere((o) => state.atCompany
       ? o.scenario.mode != Mode.air
       : o.index == state.current);
+  if (follow != null && chosen < 0) return null;
+  // 経営中は、編集中の時刻と走っている時刻が違うことがある。近い便を追う
+  var run = -1;
+  if (follow != null) {
+    final runs = on[chosen].result.timetable.runs;
+    for (final (i, r) in runs.indexed) {
+      if (r.down != follow.down) continue;
+      if (run < 0 ||
+          (r.start - follow.start).abs() <
+              (runs[run].start - follow.start).abs()) {
+        run = i;
+      }
+    }
+    if (run < 0) return null;
+  }
   return {
-    'minutes': round(state.clock.minutes),
+    'minutes': round(run < 0
+        ? state.clock.minutes
+        : on[chosen].result.timetable.runs[run].start + 0.1),
+    if (run >= 0) 'run': run,
     'line': chosen < 0 ? 0 : chosen,
     // 季節。木の色と、日の高さが変わる
     'month': state.company.managed ? state.company.monthOfYear : 4,
@@ -64,6 +84,10 @@ Map<String, dynamic> sceneOf(AtlasState state) {
                 : 1,
             'single': s.single && s.mode == Mode.rail,
             'small': s.structure == Structure.lrt,
+            if (s.design case final d?) ...{
+              'design': d.toJson(),
+              'paint': '#${(designColor(s, o.index).toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}',
+            },
             'stops': [for (final p in s.stops) p.name],
             'sections': [
               for (final (i, shape) in o.shapes.indexed)

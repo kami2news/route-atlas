@@ -942,6 +942,11 @@ class AtlasState extends ChangeNotifier {
           _siteFor(s, current),
           s.service, r);
 
+  List<Voice> voicesFor(Scenario s, Result r, {double rate = 1}) =>
+      voicesOf(s, r,
+          rate: rate,
+          stationNear: (at) => data.stationNear(at, 0.5)?.name);
+
   /// もとにした実在の路線。駅を動かしていなければ、実績と比べられる。
   ExistingLine? get source => _now.line == null
       ? null

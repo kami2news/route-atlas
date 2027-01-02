@@ -190,7 +190,7 @@ void main() {
     final cars = r.vehicles * s.service.carsPerUnit;
     final c = Company(lines: [CompanyLine(draft: s, open: s, cars: cars)]);
     expect(quoteFor(c, c.lines.first, r, r).vehicles, 0);
-    final next = s.withDesign(const Design(paint: Paint.full));
+    final next = s.withDesign(const Design(paint: Livery.full));
     final line = c.lines.first.copyWith(draft: next);
     expect(quoteFor(c, line, run(model, next), r).vehicles,
         closeTo(cars * 0.2 * 1.5e8, 1));

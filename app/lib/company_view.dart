@@ -8,6 +8,7 @@ import 'atlas_state.dart';
 import 'format.dart';
 import 'map_view.dart';
 import 'panel.dart';
+import 'voices_view.dart';
 
 /// 会社の画面の上に固定する、合計の数字と、月を進める操作。
 class CompanyHeadline extends StatelessWidget {
@@ -211,6 +212,7 @@ class _CompanyPageState extends State<CompanyPage> {
               style: Km1Text.caption1.copyWith(color: c.inkSecondary)),
         ),
       gap,
+      ..._voices(),
       const PanelHeading('乗り継ぎ'),
       if (transfers.isEmpty)
         Text('違う路線の停留所を 500 m 以内（空港は 1.5 km 以内）に置くと、乗り継ぎ駅になります。',
@@ -311,6 +313,26 @@ class _CompanyPageState extends State<CompanyPage> {
   String _when(int month) {
     final at = Company(month: month);
     return '${at.year} 年 ${at.monthOfYear} 月';
+  }
+
+  /// 全路線の声のうち、困っている人の多い 3 つと、ほめる声 1 つ。
+  List<Widget> _voices() {
+    final all = [
+      for (final o in state.operating)
+        for (final v in state.voicesFor(o.scenario, o.result, rate: o.rate))
+          (lineName(o.scenario, o.index), v)
+    ]..sort((a, b) => b.$2.people.compareTo(a.$2.people));
+    final some = [
+      ...all.where((v) => !v.$2.happy).take(3),
+      ...all.where((v) => v.$2.happy).take(1),
+    ];
+    if (some.isEmpty) return const [];
+    return [
+      const PanelHeading('乗客の声'),
+      VoiceList([for (final (_, v) in some) v],
+          lines: [for (final (name, _) in some) name]),
+      const SizedBox(height: Km1Space.xxxl),
+    ];
   }
 
   /// 選ぶ出来事、借り入れの警告、これまでの知らせ。

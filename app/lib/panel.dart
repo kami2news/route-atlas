@@ -10,10 +10,13 @@ import 'package:material_ui/material_ui.dart';
 import 'atlas_state.dart';
 import 'charts.dart';
 import 'company_view.dart';
+import 'design_sheet.dart';
 import 'diagram.dart';
 import 'format.dart';
 import 'map_view.dart';
 import 'sheets.dart';
+import 'suji_editor.dart';
+import 'voices_view.dart';
 
 enum PanelTab {
   result('結果'),
@@ -395,6 +398,11 @@ class _ResultTab extends StatelessWidget {
               : '乗車の ${(r.parallelRiders / math.max(1, r.riders) * 100).round()} %。'
                   '今の路線から移る人は、多くてもこの人数です',
         ),
+      if (state.voicesFor(s, r) case final voices when voices.isNotEmpty) ...[
+        _groupGap,
+        PanelHeading('乗客の声'),
+        VoiceList(voices.take(5).toList()),
+      ],
       if (similar.isNotEmpty) ...[
         _groupGap,
         PanelHeading('乗車が近い実在の路線'),
@@ -601,14 +609,26 @@ class _ServiceTab extends StatelessWidget {
                 Km1Text.caption1.copyWith(color: context.km1.inkSecondary)),
         _gap,
       ],
-      _slider(
+      if (s.hand != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: Km1Space.md),
+          child: Km1Field(
+            label: '便数（片道・1 日）  ${s.trips}$nbsp本',
+            child: Text('手で直したダイヤの本数です。「ダイヤ」の画面で変えられます。',
+                style:
+                    Km1Text.body1.copyWith(color: context.km1.inkSecondary)),
+          ),
+        )
+      else _slider(
           '便数（片道・1 日）',
           '${s.trips}$nbsp本（約 ${comma(18 * 60 / s.trips)}$nbsp分おき）',
           s.trips.toDouble(), 1,
           air ? 100 : rail ? 400 : 200, 1, (v) => s.copyWith(trips: v.round())),
-      _slider('1 本の定員', '${comma(s.seats)}$nbsp人', s.seats.toDouble(),
+      if (s.design == null) _slider('1 本の定員', '${comma(s.seats)}$nbsp人', s.seats.toDouble(),
           rail ? 50 : 10, air ? 500 : rail ? 3000 : 200, rail ? 50 : 10,
           (v) => s.copyWith(seats: v.round())),
+      DesignCard(state),
+      _gap,
       _slider('平均の速さ（停車を含む）', '${s.speed.round()}${nbsp}km/h', s.speed, air ? 200 : 5,
           air ? 900 : rail ? 300 : 80, air ? 10 : 1,
           (v) => s.copyWith(speed: v)),
@@ -713,17 +733,9 @@ class _TimetableTab extends StatelessWidget {
     final passed = s.stops.where((p) => p.local).length;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (r.timetable.dropped > 0) ...[_Dropped(s, r), _gap],
-      DiagramChart(
-        stops: s.stops,
-        sectionKm: r.sectionKm,
-        table: r.timetable,
-        clock: state.clock,
-        color: lineColor(state.current),
-      ),
-      const SizedBox(height: Km1Space.sm),
-      Text('便数から自動で組んだ時刻です。混む時間ほど多く走ります。縦の線が、地図の時計の時刻です。',
-          style: Km1Text.caption1.copyWith(color: context.km1.inkSecondary)),
-      _gap,
+      TimetableEditor(state, r),
+      _groupGap,
+      const PanelHeading('ダイヤの要点'),
       for (final (label, value, note) in timetableFacts(s, r))
         PanelFact(label, value, note: note),
       _groupGap,
@@ -753,7 +765,7 @@ class _TimetableTab extends StatelessWidget {
         _gap,
       ],
       if (s.mode != Mode.air && middle) ...[
-        Km1Field(
+        if (s.hand == null) Km1Field(
           label: '急行の本数（片道・1 日の ${s.trips} 本のうち）  '
               '${math.min(s.express, s.trips)}$nbsp本',
           child: Slider(
@@ -770,12 +782,15 @@ class _TimetableTab extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: OutlinedButton(
             onPressed: () => showStopKinds(context, state),
-            child: Text(s.express > 0
+            child: Text(s.express > 0 || passed > 0
                 ? '急行の停車と待避（$passed か所を通過）'
                 : '急行の停車と待避を選ぶ'),
           ),
         ),
       ],
+      _groupGap,
+      const PanelHeading('車両の受け持ち'),
+      UnitChart(state, r),
       _groupGap,
       const PanelHeading('時刻表'),
       StopTimes(stops: s.stops, table: r.timetable),

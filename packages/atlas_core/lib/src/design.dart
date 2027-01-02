@@ -27,7 +27,7 @@ enum Seat {
   final double price, ease;
 }
 
-enum Paint {
+enum Livery {
   band('細い帯'),
   lower('下半分'),
   window('窓まわり'),
@@ -63,14 +63,14 @@ class Design {
       this.nose = Nose.flat,
       this.doors = 4,
       this.seat = Seat.long,
-      this.paint = Paint.band,
+      this.paint = Livery.band,
       this.power = Power.electric,
       this.color});
   final int size;
   final Nose nose;
   final int doors; // 片側の扉の数
   final Seat seat;
-  final Paint paint;
+  final Livery paint;
   final Power power;
   final int? color; // 0xRRGGBB。null なら路線の色
 
@@ -83,25 +83,25 @@ class Design {
             ('通勤形', Design()),
             ('近郊形',
               Design(nose: Nose.slant, doors: 3, seat: Seat.semi,
-                  paint: Paint.window)),
+                  paint: Livery.window)),
             ('特急形',
               Design(nose: Nose.bullet, doors: 1, seat: Seat.recline,
-                  paint: Paint.full)),
+                  paint: Livery.full)),
             ('ローカル形',
-              Design(size: 1, doors: 2, seat: Seat.semi, paint: Paint.lower,
+              Design(size: 1, doors: 2, seat: Seat.semi, paint: Livery.lower,
                   power: Power.diesel)),
           ],
         Mode.bus => const [
             ('路線バス', Design(doors: 2)),
-            ('連節バス', Design(size: 1, doors: 3, paint: Paint.lower)),
+            ('連節バス', Design(size: 1, doors: 3, paint: Livery.lower)),
             ('観光バス',
               Design(size: 2, doors: 1, seat: Seat.recline,
-                  paint: Paint.full)),
+                  paint: Livery.full)),
           ],
         Mode.air => const [
             ('プロペラ機', Design(doors: 1)),
             ('小型ジェット', Design(size: 1, doors: 2)),
-            ('大型ジェット', Design(size: 2, doors: 2, paint: Paint.window)),
+            ('大型ジェット', Design(size: 2, doors: 2, paint: Livery.window)),
           ],
       };
 
@@ -134,7 +134,7 @@ class Design {
   double get ease => seat.ease;
 
   Design copyWith({int? size, Nose? nose, int? doors, Seat? seat,
-          Paint? paint, Power? power, int? Function()? color}) =>
+          Livery? paint, Power? power, int? Function()? color}) =>
       Design(
           size: size ?? this.size,
           nose: nose ?? this.nose,
@@ -162,7 +162,7 @@ class Design {
       nose: pick(Nose.values, 'nose'),
       doors: whole('doors', 1, maxDoors(m), maxDoors(m) < 4 ? maxDoors(m) : 4),
       seat: pick(Seat.values, 'seat'),
-      paint: pick(Paint.values, 'paint'),
+      paint: pick(Livery.values, 'paint'),
       power: pick(Power.values, 'power'),
       color: j['color'] is num ? whole('color', 0, 0xFFFFFF, 0) : null,
     );
