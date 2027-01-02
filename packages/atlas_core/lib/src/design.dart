@@ -33,7 +33,7 @@ enum Livery {
   window('窓まわり'),
   full('全体');
 
-  const Paint(this.label);
+  const Livery(this.label);
   final String label;
 }
 
