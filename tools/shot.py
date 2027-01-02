@@ -418,28 +418,51 @@ with sync_playwright() as p:
         page = opened("?company=1", width, height)
         page.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")
         page.wait_for_timeout(2500)
-        shot(name + "-company")
+        wide = width > 800
+        px, py = (width * 0.85 if wide else width * 0.5), height * 0.85
+
+        def reach(role, label, exact=False):
+            """列の中にあるものを、見えるところまで送ってから押す。"""
+            page.mouse.move(px, py)
+            for _ in range(40):
+                found = page.get_by_role(role, name=label, exact=exact)
+                box = found.first.bounding_box(timeout=8000) if found.count() else None
+                if box and (height * 0.6 if not wide else 220) < box["y"] + box["height"] / 2 < height - 20:
+                    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                    page.wait_for_timeout(1500)
+                    return
+                page.mouse.wheel(0, 120 if not box or box["y"] > height / 2 else -120)
+                page.wait_for_timeout(350)
+            raise AssertionError(label + " が見つからない")
+
+        def top():
+            page.mouse.move(px, py)
+            page.mouse.wheel(0, -20000)
+            page.wait_for_timeout(600)
+
         do(name + " 路線の画面", lambda: press("radio", "路線", exact=True))
         do(name + " ダイヤ", lambda: center(page.get_by_role("tab", name="ダイヤ")))
-        shot(name + "-auto")
-        do(name + " 手で直す", lambda: press("radio", "手で直す"))
-        do(name + " 次の便", lambda: press("button", "次の便"))
+        do(name + " 手で直す", lambda: reach("radio", "手で直す"))
+        do(name + " 次の便", lambda: reach("button", "次の便"))
         shot(name + "-picked")
-        do(name + " 10 分遅く", lambda: press("button", "10 分遅く"))
-        do(name + " 1 時間の本数", lambda: press("button", "1 時間の本数を決める"))
+        do(name + " 10 分遅く", lambda: reach("button", "10 分遅く"))
+        shot(name + "-moved")
+        do(name + " 1 時間の本数", lambda: reach("button", "1 時間の本数を決める"))
         shot(name + "-hours")
         page.keyboard.press("Escape")
         page.wait_for_timeout(1500)
+        top()
         do(name + " 条件", lambda: center(page.get_by_role("tab", name="条件")))
-        do(name + " 車両をつくる", lambda: press("button", "車両をつくる"))
+        do(name + " 車両をつくる", lambda: reach("button", "車両をつくる"))
         shot(name + "-design")
-        do(name + " 特急形", lambda: press("button", "特急形"))
+        do(name + " 特急形", lambda: center(page.get_by_role("button", name="特急形")))
         shot(name + "-express")
         page.keyboard.press("Escape")
         page.wait_for_timeout(1500)
+        top()
         do(name + " 結果", lambda: center(page.get_by_role("tab", name="結果")))
-        page.mouse.move(width * (0.85 if width > 800 else 0.5), height * 0.8)
-        page.mouse.wheel(0, 700)
+        page.mouse.move(px, py)
+        page.mouse.wheel(0, 420)
         shot(name + "-voices")
 
     # 3D：枠の中のページが描けて、時計が進み、見方を変えられる

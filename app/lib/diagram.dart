@@ -148,7 +148,7 @@ class _DiagramChartState extends State<DiagramChart> {
   Widget build(BuildContext context) {
     final c = context.km1;
     final height =
-        (widget.stops.length * 30.0).clamp(160.0, 420.0).toDouble();
+        (widget.stops.length * 40.0).clamp(240.0, 480.0).toDouble();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Align(
         alignment: Alignment.centerLeft,

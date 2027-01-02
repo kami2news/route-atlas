@@ -42,7 +42,7 @@ function material(map, water, plain) {
         diffuseColor.rgb = k * mix(1.0, 0.62 + 0.68 * speck, near);
       }
       diffuseColor.rgb *= 1.0 - 0.38 * rainy;
-      diffuseColor.rgb = snowy(diffuseColor.rgb, 1.0, gp.xz, snow * (0.74 + 0.26 * smoothstep(0.02, 0.2, dot(diffuseColor.rgb, vec3(0.33)))) * (1.0 - wet));
+      diffuseColor.rgb = snowy(diffuseColor.rgb, 1.0, gp.xz, snow * mix(1.0, 0.72, smoothstep(2500.0, 14000.0, distance(gp, cameraPosition))) * (0.74 + 0.26 * smoothstep(0.02, 0.2, dot(diffuseColor.rgb, vec3(0.33)))) * (1.0 - wet));
       diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.018, 0.06, 0.075), diffuseColor.rgb, 0.12), wet);`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor - 0.34 * rainy, 0.07, wet);')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>

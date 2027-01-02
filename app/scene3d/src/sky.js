@@ -23,7 +23,7 @@ const SHADER = {
       float up = max(v.y, 0.0), to = max(dot(v, sun), 0.0);
       vec3 c = mix(low, top, 1.0 - pow(1.0 - min(up * 1.15, 1.0), 3.0));
       c += glow * (pow(to, 4.0) * 0.5 * pow(1.0 - up, 3.0) + pow(to, 60.0) * 0.5);
-      c += glow * smoothstep(0.99985, 0.99995, to) * 30.0;
+      c += glow * smoothstep(0.99985, 0.99995, to) * 30.0 * (1.0 - gray);
       if (night > 0.05 && v.y > 0.0) {
         vec2 q = v.xz / (v.y + 0.4) * 190.0; float s = h(floor(q));
         c += night * smoothstep(0.994, 1.0, s) * smoothstep(0.45, 0.1, length(fract(q) - 0.5)) * up * 1.2;

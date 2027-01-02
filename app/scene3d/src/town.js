@@ -52,8 +52,9 @@ road.onBeforeCompile = s => {
     // ぬれた道は暗く、水たまりは鏡のように光る。雪の日は、車の通る所だけ地面が見える
     float pool = rainy * smoothstep(0.52, 0.7, rn(wp.xz * 0.55) * 0.7 + rn(wp.xz * 2.3) * 0.3);
     tar *= 1.0 - 0.45 * rainy;
-    float wheel = w > 7.0 && side < lane ? 1.0 - smoothstep(0.25, 0.6, abs(fract(side / 1.65) - 0.5) * 1.65) : 0.0;
-    diffuseColor.rgb = snowy(tar, 1.0, wp.xz, snow * (1.0 - 0.72 * wheel));`)
+    float mess = rn(wp.xz * 0.8) * 0.6 + rn(wp.xz * 3.1) * 0.4;
+    float wheel = w > 7.0 && side < lane ? (1.0 - smoothstep(0.7, 1.35, abs(fract(side / 3.3) - 0.5) * 3.3 + (mess - 0.5) * 0.9)) * (0.7 + 0.5 * mess) : 0.0;
+    diffuseColor.rgb = snowy(tar, 1.0, wp.xz, snow * (1.0 - 0.7 * wheel));`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.9 - 0.42 * rainy, 0.06, pool);');
 };
 road.customProgramCacheKey = () => 'road';
