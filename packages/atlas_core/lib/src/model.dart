@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'assumptions.dart';
 import 'demand.dart';
+import 'design.dart';
 import 'geo.dart';
 import 'rail_demand.dart' show OwnStation;
 import 'timetable.dart';
