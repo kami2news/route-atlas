@@ -12,7 +12,9 @@ import {Path, Run} from './line.js';
 import {Sky} from './sky.js';
 import {Terrain, ripple} from './terrain.js';
 import {Crowd, ghost, night, stuff} from './shape.js';
-import {MODELS} from './vehicles.js';
+import {MODELS, fleetOf} from './vehicles.js';
+import {Weather} from './weather.js';
+import {Sound} from './sound.js';
 import {Corridor, Tracks, halfStation} from './track.js';
 import {Buildings} from './buildings.js';
 import {Town} from './town.js';
@@ -35,7 +37,12 @@ function rgb(hex) {
 class Scene {
   constructor(data) {
     this.lines = data.lines.map(l => {
-      const line = {...l, color: rgb(l.color), hex: l.color};
+      const line = {...l, color: rgb(l.color), tint: rgb(l.paint || l.color), hex: l.color};
+      line.fleet = fleetOf(l);
+      line.long = line.fleet.long || 20;
+      line.diesel = l.mode === 'rail' && l.design?.power === 'diesel';
+      // 車両のまん中から、運転席までの長さ
+      line.front = l.mode === 'rail' ? l.cars * line.long / 2 - (line.small ? 0.6 : 0.1) : l.mode === 'bus' ? [5.2, 9.1, 5.8][l.design?.size || 0] : 17.5 * (line.fleet.scale || 1);
       line.path = new Path(line);
       line.runs = l.runs.map(r => new Run(line, r, l.patterns));
       return line;
@@ -80,19 +87,20 @@ class Scene {
     this.buildings = new Buildings(this.world, this.corridor);
     this.town = new Town(this.world, this.corridor, this.buildings, this.terrain, this.models, this.month);
     this.tracks = new Tracks(this.world, this.lines, this.corridor, this.terrain);
-    this.crowds = {};
+    this.crowds = {person: this._crowd(this.models.person, 700)};
     this.under = {};
-    for (const [k, max] of Object.entries({far: 1600, head: 120, middle: 900, power: 400, tail: 120, tramHead: 160, tramTail: 160, bus: 260, plane: 120, person: 700})) {
-      const a = this.crowds[k] = new Crowd(this.models[k], max);
-      a.mesh.renderOrder = 10;
-      this.world.add(a.mesh);
-      if (/head|middle|power|tail|tram/i.test(k)) {
-        const b = this.under[k] = new Crowd(this.models[k], 60, ghost, false);
-        b.mesh.receiveShadow = false;
-        b.mesh.renderOrder = 9;
-        this.world.add(b.mesh);
+    for (const line of this.lines) {
+      const {key, make} = line.fleet;
+      for (const [part, shape] of Object.entries(make)) {
+        const name = line.fleet[part] = `${key}/${part}`;
+        if (this.crowds[name]) continue;
+        const g = shape(), max = {far: 1200, middle: 500, power: 300, one: 160}[part] || 120;
+        this.crowds[name] = this._crowd(g, max);
+        if (line.mode === 'rail' && part !== 'far') this.under[name] = this._crowd(g, 60, ghost);
       }
     }
+    this.weather = new Weather(this.world);
+    this.sound = new Sound();
     this.beam = new THREE.SpotLight(0xfff2d8, 0, 260, 0.34, 0.7, 1.6);
     this.world.add(this.beam, this.beam.target);
     this.pick(index);
@@ -111,6 +119,25 @@ class Scene {
       this._tune(real);
     };
     requestAnimationFrame(frame);
+  }
+
+  _crowd(geometry, max, material = stuff) {
+    const c = new Crowd(geometry, max, material, material === stuff);
+    c.mesh.renderOrder = material === stuff ? 10 : 9;
+    if (material !== stuff) c.mesh.receiveShadow = false;
+    this.world.add(c.mesh);
+    return c;
+  }
+
+  setWeather(name) {
+    this.weather.set(name);
+    this._light = null;
+  }
+
+  setMonth(m) {
+    this.month = m;
+    this.town.setMonth(m);
+    this._light = null;
   }
 
   // ---- 便を選ぶ ----
@@ -233,7 +260,7 @@ class Scene {
     if (this._light !== Math.floor(this.minutes * 4)) {
       this._light = Math.floor(this.minutes * 4);
       const far = mix(0.000085, 0.000023, high);
-      this.sky.set(this.minutes, focus[1], this.month, focus[0], far);
+      this.sky.set(this.minutes, focus[1], this.month, focus[0], far, this.weather.now);
       night.value = this.sky.night;
       const t = this.minutes / 60;
       late.value = t < 6.5 ? 0.22 : t < 17 ? 0.35 : t < 22 ? 0.72 : mix(0.72, 0.16, clamp((t - 22) / 2.5, 0, 1));
@@ -260,10 +287,13 @@ class Scene {
     this.town.drive(this.playing ? dt * Math.min(4, this.rate * 60) : 0, focus[0], focus[1], high > 0.25 ? 0 : this.q.cars);
     this._place(now, front);
     this._people(focus);
-    const dark = night.value * (this.line.mode === 'air' ? 0 : 1);
+    const deep = air ? 0 : path.depth(now.d);
+    this.weather.update(camera, this.seconds, night.value, (this.eye.view === 'cab' || this.eye.view === 'side') && deep > 4 || high > 0.6, this.renderer.domElement.height);
+    this._hear(now, dt, deep, high);
+    const dark = Math.max(night.value, this.weather.now.gray * 0.35) * (air ? 0 : 1);
     this.beam.intensity = dark * 260;
     if (dark > 0.01) {
-      const ahead = this.line.mode === 'rail' ? this.line.cars * 10 : 5, a = path.point(now.d + front * ahead), b = path.point(now.d + front * (ahead + 60));
+      const ahead = this.line.front, a = path.point(now.d + front * ahead), b = path.point(now.d + front * (ahead + 60));
       const [x, z] = toWorld(...a), [u, v] = toWorld(...b);
       this.beam.position.set(x, path.height(now.d + front * ahead) + 2, z);
       this.beam.target.position.set(u, path.height(now.d + front * (ahead + 60)), v);
@@ -296,29 +326,50 @@ class Scene {
         const at = mine ? now : run.where(t), way = run.down ? 1 : -1;
         const [x, z] = toWorld(...path.point(at.d));
         if (Math.hypot(x - eye.x, z - eye.z) > reach) continue;
-        const cars = rail ? line.cars : 1, long = line.small ? 19 : 20;
+        const long = line.long, fleet = line.fleet, size = fleet.scale || 1;
+        const cars = rail ? line.cars : fleet.rear ? 2 : 1;
         const side = line.mode === 'air' || line.single ? 0 : 2; // 左側通行
         for (let c = 0; c < cars; c++) {
           if (mine && c === 0 && this.eye.view === 'cab') continue;
-          const d = at.d - way * (rail ? long * (c - (cars - 1) / 2) : 0), e = line.mode === 'air' ? 60 : 6.8;
+          const back = rail ? long * (c - (cars - 1) / 2) : fleet.rear ? [-3.9, 5.9][c] : 0;
+          const d = at.d - way * back, e = line.mode === 'air' ? 60 : rail ? long / 2 - 2.95 : fleet.rear ? 2.6 : 3;
           const [ax, az] = toWorld(...path.point(d - e)), [bx, bz] = toWorld(...path.point(d + e));
           const ah = path.height(d - e), bh = path.height(d + e);
           let yaw = Math.atan2(-(bz - az), bx - ax), up = Math.atan2(bh - ah, Math.hypot(bx - ax, bz - az));
           if (way < 0) { yaw += Math.PI; up = -up; }
-          const end = c === 0 ? 'head' : c === cars - 1 ? 'tail' : c % 3 === 1 ? 'power' : 'middle';
-          const shape = !rail ? line.mode === 'bus' ? 'bus' : 'plane' : line.small ? (c < cars / 2 ? 'tramHead' : 'tramTail') : end;
+          const end = c === 0 ? 'head' : c === cars - 1 ? 'tail' : line.small ? (c < cars / 2 ? 'head' : 'tail') : c % 3 === 1 ? 'power' : 'middle';
+          const shape = fleet[!rail ? fleet.rear ? ['front', 'rear'][c] : 'one' : end];
           const px = (ax + bx) / 2 - Math.sin(yaw) * side, pz = (az + bz) / 2 - Math.cos(yaw) * side, py = (ah + bh) / 2 + (line.mode === 'bus' ? 0.03 : 0);
           const off = Math.hypot(px - eye.x, pz - eye.z);
           // 後ろの車両は描かない。遠い車両は簡単な形にする
           if (off > 90 && (px - eye.x) * look.x + (py - eye.y) * look.y + (pz - eye.z) * look.z < -30) continue;
-          this.crowds[rail && off > 330 ? 'far' : shape].put(px, py, pz, yaw, up, line.color);
+          this.crowds[fleet.far && off > 330 ? fleet.far : shape].put(px, py, pz, yaw, up, line.tint, size);
           // 地下の車両は、地面を透かして見せる
-          if (rail && this.eye.view !== 'cab' && (mine || Math.hypot(px - eye.x, pz - eye.z) < 700) && path.depth(d) > 4) this.under[shape].put(px, py, pz, yaw, up, line.color);
+          if (rail && this.eye.view !== 'cab' && (mine || off < 700) && path.depth(d) > 4) this.under[shape].put(px, py, pz, yaw, up, line.tint);
         }
       }
     }
     for (const c of Object.values(this.crowds)) c.end();
     for (const c of Object.values(this.under)) c.end();
+  }
+
+  /** 走る音。時計の速さに関わらず、その時刻の速さで鳴らす。 */
+  _hear(now, dt, deep, high) {
+    const run = this.run, line = this.line, t = this.minutes;
+    if (!this.sound.on || !run) return;
+    const v = Math.abs(run.where(t + 1 / 240).d - run.where(t - 1 / 240).d) / 0.5 * 3.6;
+    const stopped = !now.moving, key = `${run.start}/${now.next}`;
+    const arrived = stopped && !this._rest, leaving = stopped && this.playing && !this._rang && run.where(t + this.rate * 1.6).moving;
+    this._rest = stopped;
+    if (leaving) this._rang = key;
+    if (now.moving) this._rang = null;
+    const eye = this.eye.camera.position, [x, z] = toWorld(...line.path.point(now.d)), half = line.mode === 'rail' ? line.cars * line.long / 2 : 5;
+    this.sound.update({
+      kind: line.mode, diesel: line.diesel, v: this.playing ? v : 0, dt,
+      far: Math.max(0, Math.hypot(x - eye.x, line.path.height(now.d) - eye.y, z - eye.z) - half), inside: this.eye.view === 'cab',
+      rain: this.weather.now.rain && deep < 4, city: high > 0.05 || deep > 4 ? 0 : 1, steel: line.path.depth(now.d) < -3.5,
+      arrived: arrived && this.playing, leaving,
+    });
   }
 
   /** ホームで待つ人。時間帯の混み方で数を変える。 */
@@ -499,7 +550,24 @@ function open3d(data) {
   time.onchange = () => { dragging = false; scene.follow(scene.run); };
   segmented('view', v => scene.eye.setView(v));
   segmented('ground', v => scene.terrain.setKind(v));
+  const looks = $('looks'), open = $('open-looks');
+  const show = on => { looks.hidden = !on; open.setAttribute('aria-expanded', on); };
+  open.onclick = () => show(looks.hidden);
+  looks.onkeydown = e => { if (e.key === 'Escape') { show(false); open.focus(); } };
+  $('sky').onchange = () => scene.setWeather($('sky').value);
+  const start = scene.month;
+  $('season').onchange = () => scene.setMonth(+$('season').value || start);
+  $('sound').onclick = async () => {
+    try {
+      const on = await scene.sound.toggle();
+      $('sound').textContent = on ? '音を止める' : '音を出す';
+    } catch {
+      $('sound').textContent = '音を出せません';
+      $('sound').disabled = true;
+    }
+  };
   scene.start(index);
+  if (data.run >= 0 && scene.line.runs[data.run]) scene.follow(scene.line.runs[data.run]);
 }
 
 let data = null;

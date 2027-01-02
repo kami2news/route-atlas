@@ -8,8 +8,10 @@ import 'map_view.dart';
 import 'scene_frame.dart' if (dart.library.js_interop) 'scene_frame_web.dart';
 
 /// 3D の画面（web/scene/scene.js）に渡す場面。走っている路線だけが入る。
+Map<String, dynamic> sceneOf(AtlasState state) => sceneWith(state)!;
+
 /// [follow] は、初めに追う便。編集中の路線がまだ走っていなければ null を返す。
-Map<String, dynamic>? sceneOf(AtlasState state, {Run? follow}) {
+Map<String, dynamic>? sceneWith(AtlasState state, {Run? follow}) {
   double round(double v) => (v * 100).roundToDouble() / 100;
   final on = state.operating;
   // 路線の画面からはその路線、会社の画面からは地上の路線を先に見せる

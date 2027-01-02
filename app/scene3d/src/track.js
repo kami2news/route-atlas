@@ -238,6 +238,7 @@ export class Tracks {
   }
 
   _poles(main, fine, line, from, to, at, half, offs) {
+    if (line.diesel) return; // ディーゼルの路線に架線はない
     const gap = 50, hold = [];
     for (let k = Math.ceil(from / gap); k * gap < to + gap; k++) {
       const f = at(k * gap), kind = sub(line, f.d), stop = stationAt(line, f.d);

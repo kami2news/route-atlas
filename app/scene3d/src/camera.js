@@ -101,7 +101,7 @@ export class Eye {
       this.look.set(x, y, z);
       near = clamp(f.far * 0.01, 0.5, 20);
     } else if (this.view === 'cab') {
-      const ahead = mode === 'rail' ? (line.small ? line.cars * 10 - 0.6 : line.cars * 10 - 0.1) : mode === 'bus' ? 5.2 : 17.5;
+      const ahead = line.front;
       const side = mode === 'air' || line.single ? 0 : mode === 'bus' ? 2 : 2;
       const p = at(now.d + front * ahead), q = at(now.d + front * (ahead + 45)), dir = Math.atan2(-(q.z - p.z), q.x - p.x);
       const shift = v => { v.x -= Math.sin(dir) * side; v.z -= Math.cos(dir) * side; return v; };
@@ -151,7 +151,7 @@ export class Eye {
 
   /** 線路わきに立って、近づいて過ぎ去る車両を見送る。過ぎたら、先の場所へ移る。 */
   _side(scene, now, front, at, level, deep) {
-    const {line, buildings} = scene, path = line.path, half = line.mode === 'rail' ? line.cars * 10 : 6;
+    const {line, buildings} = scene, path = line.path, half = line.mode === 'rail' ? line.cars * line.long / 2 : 6;
     const s = this.spot, gone = s && (front * (now.d - s.d) > half + 130 || front * (s.d - now.d) > 900 || s.run !== scene.run);
     if (!s || gone) {
       const base = clamp(now.d + front * (half + 240), 0, path.length);

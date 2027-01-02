@@ -84,7 +84,7 @@ with sync_playwright() as p:
     def shot(name):
         step[0] += 1
         page.wait_for_timeout(1500)
-        page.screenshot(path=f"/tmp/shot-op{step[0]:02d}-{name}.png")
+        page.screenshot(path=f"/tmp/shot-op{step[0]:02d}-{name}.png", timeout=240000)
 
     def press(role, name, nth=0, exact=False):
         page.get_by_role(role, name=name, exact=exact).nth(nth).click(timeout=8000)
@@ -413,6 +413,35 @@ with sync_playwright() as p:
         do(name + " 出来事が起きるまで進めて、対応を選ぶ", months)
         shot(name + "-years")
 
+    # ダイヤを手で直す・車両をつくる・乗客の声
+    for name, width, height in (("hand", 1280, 1000), ("hand-phone", 390, 844)):
+        page = opened("?company=1", width, height)
+        page.evaluate("document.querySelector('flt-semantics-placeholder')?.click()")
+        page.wait_for_timeout(2500)
+        shot(name + "-company")
+        do(name + " 路線の画面", lambda: press("radio", "路線", exact=True))
+        do(name + " ダイヤ", lambda: center(page.get_by_role("tab", name="ダイヤ")))
+        shot(name + "-auto")
+        do(name + " 手で直す", lambda: press("radio", "手で直す"))
+        do(name + " 次の便", lambda: press("button", "次の便"))
+        shot(name + "-picked")
+        do(name + " 10 分遅く", lambda: press("button", "10 分遅く"))
+        do(name + " 1 時間の本数", lambda: press("button", "1 時間の本数を決める"))
+        shot(name + "-hours")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(1500)
+        do(name + " 条件", lambda: center(page.get_by_role("tab", name="条件")))
+        do(name + " 車両をつくる", lambda: press("button", "車両をつくる"))
+        shot(name + "-design")
+        do(name + " 特急形", lambda: press("button", "特急形"))
+        shot(name + "-express")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(1500)
+        do(name + " 結果", lambda: center(page.get_by_role("tab", name="結果")))
+        page.mouse.move(width * (0.85 if width > 800 else 0.5), height * 0.8)
+        page.mouse.wheel(0, 700)
+        shot(name + "-voices")
+
     # 3D：枠の中のページが描けて、時計が進み、見方を変えられる
     for name, width, height in (("scene", 1280, 800), ("scene-phone", 390, 844)):
         page = opened("?company=1", width, height)
@@ -445,6 +474,22 @@ with sync_playwright() as p:
                 page.wait_for_timeout(1500)
             inner.click("#next")
             inner.click("#prev")
+            # 天気・季節・音。描き直しが終わるまで待つ
+            inner.click("#open-looks")
+            for sky in ("rain", "snow"):
+                inner.select_option("#sky", sky)
+                page.wait_for_timeout(4000)
+                assert inner.evaluate("scene.weather." + sky + ".visible") in (True, False)
+            inner.select_option("#season", "1")
+            page.wait_for_timeout(4000)
+            assert inner.evaluate("scene.month") == 1
+            shot(name + "-looks")
+            inner.click("#open-looks")
+            assert not inner.is_visible("#looks")
+            inner.click("#sound")
+            page.wait_for_timeout(4000)
+            assert inner.evaluate("scene.sound.on && scene.sound.ctx.state") == "running"
+            inner.click("#sound")
         do(name + " 時計・路線・見方", moves)
         do(name + " 地図に戻る", lambda: press("button", "地図に戻る"))
         shot(name + "-back")

@@ -190,7 +190,7 @@ class _AtlasScreenState extends State<AtlasScreen> {
                       child: TextButton(
                           onPressed: () => Navigator.of(context).push(
                               MaterialPageRoute<void>(
-                                  builder: (_) => ScenePage(sceneOf(state)!))),
+                                  builder: (_) => ScenePage(sceneOf(state)))),
                           child: const Text('3D で見る')),
                     ),
                   _MapButtons(

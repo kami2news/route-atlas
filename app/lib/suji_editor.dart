@@ -283,7 +283,7 @@ class _TimetableEditorState extends State<TimetableEditor> {
         Wrap(spacing: Km1Space.sm, runSpacing: Km1Space.sm, children: [
           OutlinedButton(
               onPressed: () {
-                final scene = sceneOf(state, follow: run);
+                final scene = sceneWith(state, follow: run);
                 if (scene == null) {
                   setState(() => _told = 'この路線は、まだ走っていません。開業すると 3D で見られます。');
                   return;

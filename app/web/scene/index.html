@@ -1447,6 +1447,11 @@ body{margin:0;min-height:100vh;background:var(--surface);color:var(--ink)}
   .credit { right: var(--space-sm); max-width: 70%; }
   .credit a { color: inherit; }
   .note { left: var(--space-sm); }
+  .looks { position: absolute; z-index: 1; top: var(--space-sm); right: var(--space-sm); display: grid; gap: var(--space-md); box-sizing: border-box;
+           width: 232px; max-width: calc(100% - 16px); max-height: calc(100% - 16px); overflow: auto; padding: var(--space-lg);
+           background: var(--surface); color: var(--ink); border: 1px solid var(--stroke); border-radius: var(--radius-md); box-shadow: var(--shadow-8); }
+  .looks[hidden] { display: none; }
+  .looks .km1-hint { margin: 0; }
   .bar { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-md);
          padding: var(--space-sm) var(--space-md); background: var(--surface); color: var(--ink); }
   .bar--top { border-bottom: 1px solid var(--stroke-strong); }
@@ -1476,14 +1481,26 @@ body{margin:0;min-height:100vh;background:var(--surface);color:var(--ink)}
       <button type="button" role="radio" aria-checked="false" tabindex="-1" class="km1-seg__opt" data-value="side"><span>沿線から</span></button>
       <button type="button" role="radio" aria-checked="false" tabindex="-1" class="km1-seg__opt" data-value="free"><span>自由</span></button>
     </div>
-    <div role="radiogroup" aria-label="地面" class="km1-seg" id="ground">
-      <button type="button" role="radio" aria-checked="true" tabindex="0" class="km1-seg__opt km1-seg__opt--on" data-value="photo"><span>写真</span></button>
-      <button type="button" role="radio" aria-checked="false" tabindex="-1" class="km1-seg__opt" data-value="pale"><span>地図</span></button>
-    </div>
+    <button type="button" class="km1-btn" id="sound">音を出す</button>
+    <button type="button" class="km1-btn" id="open-looks" aria-expanded="false" aria-controls="looks">天気と見え方</button>
   </header>
   <div class="view">
     <div id="map"></div>
     <div id="signs" aria-hidden="true"></div>
+    <div class="looks" id="looks" hidden>
+      <label class="km1-field"><span class="km1-label">天気</span>
+        <select class="km1-select" id="sky"><option value="clear">晴れ</option><option value="cloud">くもり</option><option value="rain">雨</option><option value="snow">雪</option></select></label>
+      <label class="km1-field"><span class="km1-label">季節</span>
+        <select class="km1-select" id="season"><option value="0">会社の暦どおり</option><option value="4">春</option><option value="8">夏</option><option value="11">秋</option><option value="1">冬</option></select></label>
+      <label class="km1-field"><span class="km1-label">画質</span>
+        <select class="km1-select" id="quality"><option value="auto">自動</option><option value="high">高い</option><option value="middle">ふつう</option><option value="low">軽い</option></select></label>
+      <div class="km1-field"><span class="km1-label">地面</span>
+        <div role="radiogroup" aria-label="地面" class="km1-seg" id="ground">
+          <button type="button" role="radio" aria-checked="true" tabindex="0" class="km1-seg__opt km1-seg__opt--on" data-value="photo"><span>写真</span></button>
+          <button type="button" role="radio" aria-checked="false" tabindex="-1" class="km1-seg__opt" data-value="pale"><span>地図</span></button>
+        </div></div>
+      <p class="km1-hint">天気は、見た目と音だけを変えます。乗る人の数は変わりません。</p>
+    </div>
     <div class="note" id="note" role="status" hidden></div>
     <div class="credit">出典：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>・<a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">国土交通省 PLATEAU</a>を加工</div>
   </div>
@@ -1497,9 +1514,6 @@ body{margin:0;min-height:100vh;background:var(--surface);color:var(--ink)}
       </select>
     </div>
     <select class="km1-select" id="line" aria-label="見る路線"></select>
-    <select class="km1-select" id="quality" aria-label="画質">
-      <option value="auto">画質：自動</option><option value="high">画質：高い</option><option value="middle">画質：ふつう</option><option value="low">画質：軽い</option>
-    </select>
     <button type="button" class="km1-btn" id="prev">前の便</button>
     <button type="button" class="km1-btn" id="next">次の便</button>
   </footer>
